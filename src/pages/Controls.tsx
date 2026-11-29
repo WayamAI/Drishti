@@ -171,6 +171,7 @@ export default function Controls() {
       <Card className="p-4">
         <DataTable
           label="Controls"
+          csvExport={{ path: "/api/controls", params: controls.params }}
           query={listAsQuery(list)}
           server={{
             meta: list.meta,

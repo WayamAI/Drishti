@@ -212,6 +212,7 @@ export default function Assets() {
       <Card className="p-4">
         <DataTable
           label="Asset inventory"
+          csvExport={{ path: "/api/assets", params: controls.params }}
           query={listAsQuery(assets)}
           server={{
             meta: assets.meta,

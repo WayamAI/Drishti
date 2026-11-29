@@ -251,6 +251,7 @@ export default function Remediation() {
       <Card className="p-4">
         <DataTable
           label="Remediation findings"
+          csvExport={{ path: "/api/remediations", params: controls.params }}
           query={listAsQuery(items)}
           server={{
             meta: items.meta,

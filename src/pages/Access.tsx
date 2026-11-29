@@ -212,6 +212,7 @@ export default function Access() {
       <Card className="p-4">
         <DataTable
           label="Access review"
+          csvExport={{ path: "/api/access", params: controls.params }}
           query={listAsQuery(access)}
           server={{
             meta: access.meta,

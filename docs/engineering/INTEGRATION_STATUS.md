@@ -123,6 +123,25 @@ Most of this block was already built and already real: Dashboard's headline figu
 - Open `/settings`; review password, MFA and session controls. The backend does not report MFA status to non-admins; the UI labels this unavailable rather than guessing.
 - Open the notification bell; the live feed is currently empty. The session list currently reports 60 active sessions and should be reviewed before revoking anything.
 
+## Block 7 — Exports and downloads: PARTIAL (IDENTITIES BACKEND GAP)
+
+| Feature | Status | Notes |
+|---|---|---|
+| CSV exports on supported list screens | PASS | Shared DataTable export sends current server filters/search through `api.download()` and omits page/pageSize. Live filtered CSVs returned: Assets 2 HIGH, Vendors 1 MISSING BAA, Access 6 flagged, Threats 1 HIGH, Risks 2 HIGH, Remediations 3 OPEN, Controls 4 PARTIAL, Policies 2 ACTIVE. |
+| PHI Inventory CSV | PASS | Live API CSV returned 4 categories. Since the endpoint ignores `search`, the download uses the currently filtered API rows and preserves exact numeric values. |
+| Audit CSV | PASS | Uses the same active server filters and authenticated API download; live response was a non-empty `audit-log.csv`. |
+| Reports PDF/CSV | PASS | Live `/api/reports/risk-assessment.pdf` and `.csv` returned non-empty files with the expected filenames. |
+| Import templates | PASS | Live CSV and XLSX templates both returned valid content types and non-empty files. |
+| PHI Flow SVG | PASS | Live UI test verified the download is an SVG document; the SVG keeps the API-derived nodes/flows and encryption colors. |
+| Identities CSV | BLOCKED (backend) | Live `GET /api/identities?format=csv` returns JSON. No export button is offered; see `BACKEND_REQUESTS.md`. |
+| Focused export tests | PASS | Shared export tests verify Bearer auth, current filters, pagination exclusion, and local filtered-row export. |
+| Full frontend gates | PASS | `npm run lint`, `npm run build`, TypeScript, and `npm test` (350/350 across 29 files). |
+
+**Test now in Chrome:**
+- Exercise Export CSV from Assets, Vendors, Access, Threats, Risks, Remediation, Controls and Policies after setting a filter; confirm the downloaded file contains the filtered rows, not just the visible page.
+- Export the Audit CSV with an action/date filter; download PDF and CSV from `/reports`; download CSV and XLSX templates from `/import`; export SVG from `/phi-flow`.
+- Identities CSV is deferred until the backend returns CSV for that route.
+
 ## Block 5 — Governance: PASS WITH BACKEND ISSUE
 
 | Feature | Status | Notes |

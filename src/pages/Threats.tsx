@@ -177,6 +177,7 @@ export default function Threats() {
       <Card className="p-4">
         <DataTable
           label="Detected threats"
+          csvExport={{ path: "/api/threats", params: controls.params }}
           query={listAsQuery(threats)}
           server={{
             meta: threats.meta,

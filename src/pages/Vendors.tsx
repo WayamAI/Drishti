@@ -213,6 +213,7 @@ export default function Vendors() {
       <Card className="p-4">
         <DataTable
           label="Vendor risk register"
+          csvExport={{ path: "/api/vendors", params: controls.params }}
           query={listAsQuery(vendors)}
           server={{
             meta: vendors.meta,

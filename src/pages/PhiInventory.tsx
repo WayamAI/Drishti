@@ -12,6 +12,8 @@ import { withRows } from "@/lib/listQuery";
 import { SENSITIVITY_TONE } from "@/lib/risk";
 import type { ApiPhiCategory, Sensitivity } from "@/lib/apiTypes";
 import { LOCALE } from "@/lib/format";
+import { csvBlob } from "@/lib/csv";
+import { downloadBlob } from "@/lib/download";
 
 /**
  * PHI inventory — one row per category of protected health information:
@@ -131,6 +133,23 @@ export default function PhiInventory() {
       <Card className="p-4">
         <DataTable
           label="PHI inventory"
+          csvExport={{
+            exportRows: async currentRows => {
+              const rows = [
+                ["Category", "Sensitivity", "Systems", "Records held", "Flow count", "Records/day in transit", "Unencrypted flows"],
+                ...currentRows.map(row => [
+                  row.name,
+                  row.sensitivity,
+                  row.systems.map(system => system.assetName).join("; "),
+                  row.recordsHeld,
+                  row.flowCount,
+                  row.recordsPerDayInTransit,
+                  row.unencryptedFlows,
+                ]),
+              ];
+              downloadBlob(csvBlob(rows), `drishti-phi-inventory-${new Date().toISOString().slice(0, 10)}.csv`);
+            },
+          }}
           query={withRows(inventory, rows)}
           columns={columns}
           getRowId={r => r.id}

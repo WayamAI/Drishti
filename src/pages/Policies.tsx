@@ -159,6 +159,7 @@ export default function Policies() {
       <Card className="p-4">
         <DataTable
           label="Policies"
+          csvExport={{ path: "/api/policies", params: controls.params }}
           query={listAsQuery(list)}
           server={{
             meta: list.meta,

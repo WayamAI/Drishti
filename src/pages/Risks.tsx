@@ -182,6 +182,7 @@ export default function Risks() {
       <Card className="p-4">
         <DataTable
           label="Risk register"
+          csvExport={{ path: "/api/risks", params: controls.params }}
           query={listAsQuery(risks)}
           server={{
             meta: risks.meta,
