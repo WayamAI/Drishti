@@ -147,6 +147,20 @@ describe("sidebar visibility", () => {
     expect(screen.queryByRole("link", { name: /Data Import/ })).not.toBeInTheDocument();
   });
 
+  it("hides Audit Trail from an ANALYST", async () => {
+    role = "ANALYST";
+    render(wrap(sidebar, "/"));
+    await screen.findByRole("link", { name: /Dashboard/ });
+    expect(screen.queryByRole("link", { name: /Audit Trail/ })).not.toBeInTheDocument();
+  });
+
+  it("hides Audit Trail from a VIEWER", async () => {
+    role = "VIEWER";
+    render(wrap(sidebar, "/"));
+    await screen.findByRole("link", { name: /Dashboard/ });
+    expect(screen.queryByRole("link", { name: /Audit Trail/ })).not.toBeInTheDocument();
+  });
+
   it("leaves the ungated items alone for every role", async () => {
     role = "VIEWER";
     render(wrap(sidebar, "/"));

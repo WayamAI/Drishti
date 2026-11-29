@@ -56,7 +56,7 @@ const file = (name = "assets.csv", bytes = 32) =>
   new File([new Uint8Array(bytes)], name, { type: "text/csv" });
 
 const pick = async (f: File) => {
-  const input = screen.getByLabelText("CSV file") as HTMLInputElement;
+  const input = screen.getByLabelText("CSV or Excel file") as HTMLInputElement;
   fireEvent.change(input, { target: { files: [f] } });
   await waitFor(() => expect(calls.some(c => c.url.endsWith("/validate"))).toBe(true));
 };
@@ -141,18 +141,27 @@ describe("Import page: an invalid file", () => {
 });
 
 describe("Import page: client-side file checks", () => {
-  it("rejects a file that is not a CSV without calling the server", async () => {
+  it("accepts an XLSX file and runs the same validation preview", async () => {
     render(wrap(<ImportData />));
-    const input = screen.getByLabelText("CSV file") as HTMLInputElement;
-    fireEvent.change(input, { target: { files: [new File(["x"], "estate.xlsx")] } });
+    await pick(file("estate.xlsx"));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(/Only .csv files are accepted/);
+    expect(calls.some(c => c.url === "http://api.test/api/import/assets/validate")).toBe(true);
+    expect(await screen.findByText(/2 rows ready to import/)).toBeInTheDocument();
+    expect(importCalls()).toHaveLength(0);
+  });
+
+  it("rejects a file that is neither CSV nor XLSX without calling the server", async () => {
+    render(wrap(<ImportData />));
+    const input = screen.getByLabelText("CSV or Excel file") as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [new File(["x"], "estate.txt")] } });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Only .csv or .xlsx files are accepted/);
     expect(calls.filter(c => c.method === "POST")).toHaveLength(0);
   });
 
   it("rejects a file over 2MB without calling the server", async () => {
     render(wrap(<ImportData />));
-    const input = screen.getByLabelText("CSV file") as HTMLInputElement;
+    const input = screen.getByLabelText("CSV or Excel file") as HTMLInputElement;
     fireEvent.change(input, { target: { files: [file("huge.csv", 3 * 1024 * 1024)] } });
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/limit is 2MB/);
@@ -163,7 +172,7 @@ describe("Import page: client-side file checks", () => {
     // The server enforces the same ceiling and answers 413; the page must
     // survive that rather than assuming its own check was sufficient.
     render(wrap(<ImportData />));
-    const input = screen.getByLabelText("CSV file") as HTMLInputElement;
+    const input = screen.getByLabelText("CSV or Excel file") as HTMLInputElement;
     fireEvent.change(input, { target: { files: [file("ok.csv", 10)] } });
     await waitFor(() => expect(calls.some(c => c.url.endsWith("/validate"))).toBe(true));
     expect(screen.queryByText(/limit is 2MB/)).not.toBeInTheDocument();

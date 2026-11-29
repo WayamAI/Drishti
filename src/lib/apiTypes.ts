@@ -681,6 +681,18 @@ export type ApiAuditIntegrity = {
   firstBrokenId: number | null;
 };
 
+export type ApiNotification = {
+  id: number;
+  type: "THREAT_NEW_HIGH_SEVERITY" | "REMEDIATION_OVERDUE" | "VENDOR_BAA_INVALID"
+    | "VENDOR_ASSESSMENT_OVERDUE" | "POLICY_REVIEW_OVERDUE" | "ACCESS_GRANT_FLAGGED";
+  title: string;
+  body: string;
+  entityType: string;
+  entityId: number;
+  read: boolean;
+  createdAt: string;
+};
+
 export type ApiIdentity = {
   id: number;
   displayName: string;
@@ -702,6 +714,58 @@ export type ApiOrganization = {
   createdAt: string;
   counts: Record<string, number>;
   yourRole: string;
+};
+
+export type ApiAdminMember = {
+  userId: number;
+  email: string;
+  role: "ADMIN" | "ANALYST" | "VIEWER";
+  active: boolean;
+  mfaEnabled: boolean;
+  memberSince: string;
+};
+
+export type ApiMemberInvite = {
+  id: number;
+  email: string;
+  role: "ADMIN" | "ANALYST" | "VIEWER";
+  expiresAt: string;
+};
+
+export type ApiKeyRecord = {
+  id: number;
+  name: string;
+  scope: string;
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+  createdAt: string;
+};
+
+export type ApiKeyCreated = {
+  id: number;
+  name: string;
+  secret: string;
+  createdAt: string;
+};
+
+export type ApiCurrentAccount = {
+  id: number;
+  email: string;
+  role: "ADMIN" | "ANALYST" | "VIEWER";
+  organizationId: number;
+  mfaEnabled?: boolean;
+};
+
+export type ApiAuthSession = {
+  id: number;
+  current?: boolean;
+  createdAt: string;
+  expiresAt: string;
+};
+
+export type ApiMfaEnrollment = {
+  secret: string;
+  qrCodeDataUrl: string;
 };
 
 /** GET /api/organization/settings. */

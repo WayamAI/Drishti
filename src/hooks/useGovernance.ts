@@ -16,7 +16,7 @@ import type {
   ApiControl, ApiControlDetail, ApiPolicy, ApiPolicyDetail,
   ApiRemediation, ApiRemediationDetail,
   ApiRemediationSummary, ApiAuditEntry, ApiAuditIntegrity, ApiIdentity, ApiOrganization,
-  ApiOrganizationSettings,
+  ApiOrganizationSettings, ApiAdminMember, ApiMemberInvite, ApiKeyRecord, ApiKeyCreated,
   ApiSearchResponse, ControlStatus, ControlCategory, ControlEffectiveness, PolicyStatus,
   RemediationStatus, RemediationSeverity,
 } from "@/lib/apiTypes";
@@ -28,6 +28,8 @@ export const auditKey = ["audit"] as const;
 export const identitiesKey = ["identities"] as const;
 export const organizationKey = ["organization"] as const;
 export const organizationSettingsKey = ["organization", "settings"] as const;
+export const membersKey = ["members"] as const;
+export const apiKeysKey = ["api-keys"] as const;
 
 /* ---------------------------------------------------------------- controls */
 
@@ -333,4 +335,77 @@ export function useOrgMembers(options?: ApiQueryOptions): ApiQueryResult<ApiMemb
   return useApiQuery<ApiMember[]>(
     ["organization", "members"] as const, "/api/organization/members", undefined, options,
   );
+}
+
+export function useAdminMembers(options?: ApiQueryOptions): ApiQueryResult<ApiAdminMember[]> {
+  return useApiQuery<ApiAdminMember[]>(membersKey, "/api/members", undefined, options);
+}
+
+function useInvalidateMembers() {
+  const queryClient = useQueryClient();
+  return () => Promise.all([
+    queryClient.invalidateQueries({ queryKey: membersKey }),
+    queryClient.invalidateQueries({ queryKey: ["organization", "members"] }),
+    queryClient.invalidateQueries({ queryKey: auditKey }),
+  ]);
+}
+
+export function useInviteMember() {
+  const invalidate = useInvalidateMembers();
+  return useMutation<ApiMemberInvite, ApiError, { email: string; role: "ADMIN" | "ANALYST" | "VIEWER" }>({
+    mutationFn: input => api.post<ApiMemberInvite>("/api/members/invites", input),
+    onSuccess: invalidate,
+  });
+}
+
+export function useChangeMemberRole() {
+  const invalidate = useInvalidateMembers();
+  return useMutation<{ ok: boolean }, ApiError, { userId: number; role: "ADMIN" | "ANALYST" | "VIEWER" }>({
+    mutationFn: ({ userId, role }) => api.patch<{ ok: boolean }>(`/api/members/${userId}/role`, { role }),
+    onSuccess: invalidate,
+  });
+}
+
+export function useDeactivateMember() {
+  const invalidate = useInvalidateMembers();
+  return useMutation<{ ok: boolean }, ApiError, number>({
+    mutationFn: userId => api.post<{ ok: boolean }>(`/api/members/${userId}/deactivate`),
+    onSuccess: invalidate,
+  });
+}
+
+export function useReactivateMember() {
+  const invalidate = useInvalidateMembers();
+  return useMutation<{ ok: boolean }, ApiError, number>({
+    mutationFn: userId => api.post<{ ok: boolean }>(`/api/members/${userId}/reactivate`),
+    onSuccess: invalidate,
+  });
+}
+
+export function useApiKeys(options?: ApiQueryOptions): ApiQueryResult<ApiKeyRecord[]> {
+  return useApiQuery<ApiKeyRecord[]>(apiKeysKey, "/api/api-keys", undefined, options);
+}
+
+function useInvalidateApiKeys() {
+  const queryClient = useQueryClient();
+  return () => Promise.all([
+    queryClient.invalidateQueries({ queryKey: apiKeysKey }),
+    queryClient.invalidateQueries({ queryKey: auditKey }),
+  ]);
+}
+
+export function useCreateApiKey() {
+  const invalidate = useInvalidateApiKeys();
+  return useMutation<ApiKeyCreated, ApiError, { name: string }>({
+    mutationFn: input => api.post<ApiKeyCreated>("/api/api-keys", input),
+    onSuccess: invalidate,
+  });
+}
+
+export function useRevokeApiKey() {
+  const invalidate = useInvalidateApiKeys();
+  return useMutation<{ ok: boolean }, ApiError, number>({
+    mutationFn: id => api.post<{ ok: boolean }>(`/api/api-keys/${id}/revoke`),
+    onSuccess: invalidate,
+  });
 }

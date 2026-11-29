@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { AuthProvider } from "@/components/AuthProvider";
 import { useAuth } from "@/hooks/use-auth";
 import Controls from "@/pages/Controls";
@@ -135,8 +135,12 @@ afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
  */
 function SignIn({ children }: { children: ReactNode }) {
   const { login, isAuthenticated, isInitializing } = useAuth();
+  const started = useRef(false);
   useEffect(() => {
-    if (!isInitializing) void login("a@drishti.ai", "pw");
+    if (!isInitializing && !started.current) {
+      started.current = true;
+      void login("a@drishti.ai", "pw");
+    }
   }, [login, isInitializing]);
   return <>{isAuthenticated ? children : <div>signing in</div>}</>;
 }

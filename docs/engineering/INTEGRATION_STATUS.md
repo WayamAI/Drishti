@@ -101,6 +101,28 @@ Most of this block was already built and already real: Dashboard's headline figu
 - Open `/access`, select a flagged grant and inspect its flags plus Mark reviewed, Reduce level and Revoke controls. Do not submit changes to demo access records unless you intend to change the seeded data.
 - Open `/remediation` and verify owner/due fields and separate Resolved / Risk accepted counts and statuses.
 
+## Block 6 — Admin: PASS WITH BACKEND ISSUE
+
+| Feature | Status | Notes |
+|---|---|---|
+| CSV/XLSX templates and import | PASS | Both template formats download through the authenticated API client. Live templates returned HTTP 200 (CSV 104 bytes, XLSX 6,531 bytes); UI accepts both formats and keeps dry-run preview separate from confirm. Import tests cover row/field errors and “Nothing was imported.” |
+| Members | PASS | Admin-only invite, role change, deactivate and reactivate actions use the backend routes. UI locks role/deactivation for the last active admin; backend conflict errors remain visible. Non-admins see no member actions. |
+| API keys | PASS | Admin-only list/create/revoke; secret is shown in a one-time modal, removed from mutation cache, and cleared on close. Analysts/viewers see no API-key controls. Live list currently has 0 keys. |
+| Notifications | PASS | Bell uses live unread count and feed, with mark-one/read-all mutations and record deep links. Live unread count and feed are both 0; empty state renders when opened. |
+| Password and sessions | PASS | My Account has current/new password change and active-session revoke/revoke-others controls. Live sessions endpoint returned 60 active sessions; none were revoked during this integration. Repeated login probes during verification may have created some of these, so review the session list before the demo. |
+| MFA setup/disable | PARTIAL | Enroll, confirm, recovery-code display, and disable flows are wired and mocked-write tested. Admin MFA status is derived from the member record; non-admin status is explicitly “Unavailable” because `/auth/me` omits `mfaEnabled`. Backend request is logged in `BACKEND_REQUESTS.md`. |
+| Role-aware menus | PASS | Audit Trail and Data Import are hidden for analysts/viewers; member and API-key actions are ADMIN-only. |
+| Focused Admin suites | PASS | 75/75 across imports, notifications, members/API keys, account settings, and role gates. |
+| Full frontend gates | PASS | `npm run lint`, `npm run build`, TypeScript, and `npm test` (348/348 across 28 files). |
+
+**Live mutation safety:** No invites, member role changes, deactivations, API keys, password changes, MFA changes, imports, or session revocations were submitted to Meridian. These write flows are covered by mocked API-boundary tests; template and list endpoints were read live.
+
+**Test now in Chrome:**
+- Open `/import`; download both templates and select an `.xlsx` file to inspect its dry-run preview. Do not confirm an import unless you intend to modify Meridian data.
+- Open `/users` as an admin; verify the last active admin cannot be demoted/deactivated. Open Invite member and API-key creation, but do not submit against the demo organization unless intended.
+- Open `/settings`; review password, MFA and session controls. The backend does not report MFA status to non-admins; the UI labels this unavailable rather than guessing.
+- Open the notification bell; the live feed is currently empty. The session list currently reports 60 active sessions and should be reviewed before revoking anything.
+
 ## Block 5 — Governance: PASS WITH BACKEND ISSUE
 
 | Feature | Status | Notes |
