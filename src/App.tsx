@@ -24,6 +24,7 @@ import AcceptInvite from "@/pages/AcceptInvite";
  */
 const Dashboard = lazy(() => import("@/pages/Dashboard"));
 const Assets = lazy(() => import("@/pages/Assets"));
+const PhiInventory = lazy(() => import("@/pages/PhiInventory"));
 const PhiFlow = lazy(() => import("@/pages/PhiFlow"));
 const Access = lazy(() => import("@/pages/Access"));
 const Threats = lazy(() => import("@/pages/Threats"));
@@ -65,6 +66,7 @@ const App = () => (
                     <Routes>
                       <Route path="/" element={<Dashboard />} />
                       <Route path="/assets" element={<Assets />} />
+                      <Route path="/phi-inventory" element={<PhiInventory />} />
                       <Route path="/phi-flow" element={<PhiFlow />} />
                       <Route path="/access" element={<Access />} />
                       <Route path="/threats" element={<Threats />} />

@@ -27,6 +27,29 @@ export type ApiDataFlow = {
   status?: "ok" | "warn" | "violation";
 };
 
+/**
+ * GET /api/phi-inventory — aggregated by PHI category: never a single
+ * patient's record, only which category, how much, where it's held and how
+ * it moves.
+ */
+export type ApiPhiCategory = {
+  id: number;
+  name: string;
+  sensitivity: Sensitivity;
+  systems: { assetId: number; assetName: string; assetType: AssetType }[];
+  recordsHeld: number;
+  flowCount: number;
+  recordsPerDayInTransit: number;
+  unencryptedFlows: number;
+};
+
+/** GET/POST/PATCH /api/phi-types — the category list, before aggregation. */
+export type ApiPhiType = {
+  id: number;
+  name: string;
+  sensitivity: Sensitivity;
+};
+
 /** GET /api/risks — one row per scored asset. */
 export type RiskBand = "LOW" | "MODERATE" | "HIGH" | "CRITICAL" | "EXTREME";
 

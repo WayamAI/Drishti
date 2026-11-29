@@ -3,7 +3,7 @@ import { render, screen, waitFor, renderHook, act, fireEvent } from "@testing-li
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { execSync, spawn } from "node:child_process";
 import { useEffect, useState, type ReactNode } from "react";
-import { MemoryRouter, Navigate, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Navigate, Route, Routes, useSearchParams } from "react-router-dom";
 import { AuthProvider } from "@/components/AuthProvider";
 import { useAuth } from "@/hooks/use-auth";
 import ProtectedRoute from "@/components/ProtectedRoute";
@@ -13,7 +13,9 @@ import { useRisks, useRiskMatrix } from "@/hooks/useRisks";
 import { toMatrixRisks } from "@/lib/mappers";
 import { DataState } from "@/components/DataState";
 import { listAsQuery } from "@/lib/listQuery";
+import Assets from "@/pages/Assets";
 import PhiFlow from "@/pages/PhiFlow";
+import PhiInventory from "@/pages/PhiInventory";
 import Risks from "@/pages/Risks";
 import Dashboard from "@/pages/Dashboard";
 import Vendors from "@/pages/Vendors";
@@ -303,6 +305,28 @@ describe("live backend: risk bands", () => {
 
 describe("live backend: wired pages render real data", () => {
 
+  live("F1 · Asset Inventory opens a drawer from a real asset row", async () => {
+    const assets = await api.get<Array<{ id: number; name: string }>>("/api/assets");
+    expect(assets.length).toBeGreaterThan(0);
+    const first = assets[0]!;
+
+    renderPage(<Assets />);
+    await waitFor(() => expect(screen.getByText(first.name)).toBeInTheDocument(), { timeout: 15_000 });
+    fireEvent.click(screen.getByTestId(`row-${first.id}`));
+
+    await waitFor(() => expect(screen.getByRole("tab", { name: /Overview/ })).toBeInTheDocument(), { timeout: 15_000 });
+    expect(screen.getByRole("tab", { name: /PHI/ })).toBeInTheDocument();
+  }, 30_000);
+
+  live("F3 · PHI Inventory renders real categories, systems and volumes", async () => {
+    const categories = await api.get<Array<{ name: string; recordsHeld: number }>>("/api/phi-inventory");
+    const first = categories[0]!;
+    renderPage(<PhiInventory />);
+    await waitFor(() => expect(screen.getAllByText(first.name).length).toBeGreaterThan(0), { timeout: 15_000 });
+    expect(screen.getByText(first.recordsHeld.toLocaleString("en-US"))).toBeInTheDocument();
+    console.info(`[live] PhiInventory rendered ${categories.length} categories`);
+  }, 30_000);
+
   live("F4 · PHI Flow draws the seeded systems and derives its summary", async () => {
     renderPage(<PhiFlow />);
     await waitFor(() => expect(screen.getByText("Epic EHR Core")).toBeInTheDocument(), { timeout: 15_000 });
@@ -314,6 +338,76 @@ describe("live backend: wired pages render real data", () => {
     expect(screen.getAllByText(anyTarget).length).toBeGreaterThan(0);
     expect(screen.getByText(`${flows.length} flows monitored`)).toBeInTheDocument();
     console.info(`[live] PhiFlow rendered ${flows.length} flows`);
+  }, 30_000);
+
+  live("F4 · PHI Flow marks unencrypted ribbons red, exports SVG and prefills remediation", async () => {
+    const flows = await api.get<Array<{ source: string; target: string; phiType: string; encrypted: boolean }>>("/api/dataflows");
+    const violation = flows.find(flow => !flow.encrypted);
+    expect(violation, "the seeded demo needs an unencrypted flow").toBeDefined();
+
+    const originalCreate = Object.getOwnPropertyDescriptor(URL, "createObjectURL");
+    const originalRevoke = Object.getOwnPropertyDescriptor(URL, "revokeObjectURL");
+    const createObjectURL = vi.fn((_blob: Blob | MediaSource) => "blob:phi-flow");
+    const revokeObjectURL = vi.fn();
+    Object.defineProperty(URL, "createObjectURL", { configurable: true, value: createObjectURL });
+    Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: revokeObjectURL });
+    const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+    function RemediationProbe() {
+      const [params] = useSearchParams();
+      return <div data-testid="remediation-prefill">{["new", "new.source", "new.title"].map(key => params.get(key)).join("|")}</div>;
+    }
+
+    try {
+      render(
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } })}>
+          <MemoryRouter initialEntries={["/phi-flow"]}>
+            <AuthProvider>
+              <LiveSession>
+                <Routes>
+                  <Route path="/phi-flow" element={<PhiFlow />} />
+                  <Route path="/remediation" element={<RemediationProbe />} />
+                </Routes>
+              </LiveSession>
+            </AuthProvider>
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+
+      const ribbons = await screen.findAllByRole("button", { name: /unencrypted in transit/ });
+      const ribbon = ribbons.find(element =>
+        element.getAttribute("aria-label")?.startsWith(`${violation!.source} to ${violation!.target}`),
+      );
+      expect(ribbon).toBeDefined();
+      expect(ribbon).toHaveAttribute("fill", "var(--sem-severity-critical)");
+      fireEvent.click(ribbon);
+      expect(await screen.findByRole("button", { name: "Raise remediation" })).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "Export" }));
+      expect(createObjectURL).toHaveBeenCalledOnce();
+      const [svgBlob] = createObjectURL.mock.calls[0];
+      expect((svgBlob as Blob).type).toBe("image/svg+xml;charset=utf-8");
+      const svgText = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(reader.error);
+        reader.readAsText(svgBlob as Blob);
+      });
+      expect(svgText).toContain("<svg");
+      expect(anchorClick).toHaveBeenCalledOnce();
+      expect(revokeObjectURL).toHaveBeenCalledOnce();
+
+      fireEvent.click(screen.getByRole("button", { name: "Raise remediation" }));
+      const prefill = await screen.findByTestId("remediation-prefill");
+      expect(prefill.textContent).toContain("1|CONTROL|");
+      expect(prefill.textContent).toContain(`Encrypt ${violation!.phiType} in transit: ${violation!.source} → ${violation!.target}`);
+    } finally {
+      anchorClick.mockRestore();
+      if (originalCreate) Object.defineProperty(URL, "createObjectURL", originalCreate);
+      else Reflect.deleteProperty(URL, "createObjectURL");
+      if (originalRevoke) Object.defineProperty(URL, "revokeObjectURL", originalRevoke);
+      else Reflect.deleteProperty(URL, "revokeObjectURL");
+    }
   }, 30_000);
 
   live("F5 · Risk Register renders API bands including EXTREME", async () => {

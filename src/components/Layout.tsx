@@ -41,6 +41,7 @@ const NAV: NavGroup[] = [
     label: "Inventory",
     items: [
       { to: "/assets", label: "Assets", domainIcon: "asset" },
+      { to: "/phi-inventory", label: "PHI Inventory", domainIcon: "phi" },
       { to: "/vendors", label: "Vendors", domainIcon: "vendor" },
     ],
   },
@@ -74,6 +75,7 @@ const NAV: NavGroup[] = [
 const PAGE_TITLES: Record<string, string> = {
   "/": "Governance Overview",
   "/assets": "Asset Inventory",
+  "/phi-inventory": "PHI Inventory",
   "/phi-flow": "PHI Data Flow Map",
   "/access": "Access & Identity Review",
   "/vendors": "Vendor Risk",

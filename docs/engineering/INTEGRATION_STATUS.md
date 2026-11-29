@@ -63,3 +63,21 @@ Most of this block was already built and already real: Dashboard's headline figu
 - Open a risk's side panel from either the Dashboard matrix or the Risk Register, confirm the four factors, then scroll to History and confirm past recomputations list with a plain-language reason.
 - Click "Override assessment", change likelihood/impact (and optionally pin exposure or control gap), save, and confirm the toast + an updated History row.
 - From the Dashboard, click an Action Centre finding (e.g. "Vendors without a valid BAA") and confirm the destination screen opens pre-filtered. Note: "Assets at extreme risk" won't appear in Meridian's current seed data — see the EXTREME-band gap logged in `BACKEND_REQUESTS.md`.
+
+## Block 3 — Inventory: PASS
+
+| Feature | Status | Notes |
+|---|---|---|
+| Assets list and drawer | PASS | Live Meridian asset list opened a detail drawer from a real row; drawer tabs and empty/error/role states pass the focused Assets suite. |
+| PHI Inventory | PASS | New `/phi-inventory` route reads `GET /api/phi-inventory`; live check rendered all 4 API categories and record counts. Create is role-gated and writes through `POST /api/phi-types`. |
+| PHI Flow map and inspector | PASS | Live check rendered 10 API flows. A live unencrypted ribbon uses the critical red token, opens the flow inspector, and raises a remediation prefilled with `CONTROL` source and the actual flow context. |
+| PHI Flow SVG export | PASS | Live interaction check confirmed Export creates and clicks an `image/svg+xml` blob containing an SVG document. |
+| Vendors | PASS | Live check rendered 5 vendors and surfaced the 3 non-SIGNED BAA records; the focused suite covers status, risk, systems, empty and backend-error states. |
+| Focused Assets/Vendors/mapping/resilience suites | PASS | 55/55 tests. |
+| Full frontend gates | PASS | `npm run lint`, `npm run build`, and `npm test` (302/302). The unconfigured full-suite live cases are not evidence of backend reachability; the 8 targeted live assertions above were run separately against port 4100. |
+
+**Test now in Chrome:**
+- Open `http://localhost:8080/assets`, select an asset, and inspect its PHI, flows, access, vendors and threat tabs.
+- Open `http://localhost:8080/phi-inventory` and compare the category and volume values with the API-backed rows.
+- Open `http://localhost:8080/phi-flow`, select a red unencrypted ribbon, raise remediation and confirm the form is prefilled; cancel without saving, then export and open the downloaded SVG.
+- Open `http://localhost:8080/vendors` and check BAA statuses, connected systems and risk bands against the live register.
