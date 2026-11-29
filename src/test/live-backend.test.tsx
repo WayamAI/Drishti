@@ -13,11 +13,14 @@ import { useRisks, useRiskMatrix } from "@/hooks/useRisks";
 import { toMatrixRisks } from "@/lib/mappers";
 import { DataState } from "@/components/DataState";
 import { listAsQuery } from "@/lib/listQuery";
+import Access from "@/pages/Access";
 import Assets from "@/pages/Assets";
 import PhiFlow from "@/pages/PhiFlow";
 import PhiInventory from "@/pages/PhiInventory";
+import Remediation from "@/pages/Remediation";
 import Risks from "@/pages/Risks";
 import Dashboard from "@/pages/Dashboard";
+import Threats from "@/pages/Threats";
 import Vendors from "@/pages/Vendors";
 
 /**
@@ -478,5 +481,75 @@ describe("live backend: vendor risk", () => {
 
     console.info(`[live] vendors: ${raw.length}, without valid BAA: ${nonCompliant.length}, ` +
       `bands: ${JSON.stringify([...new Set(raw.map(v => v.risk?.band ?? "UNSCORED"))])}`);
+  }, 30_000);
+});
+
+describe("live backend: operations", () => {
+  live("F7 · Access Review shows live flags and action controls without changing the grant", async () => {
+    const grants = await api.get<Array<{ id: number; identityName: string; flags: string[]; level: string }>>("/api/access");
+    const grant = grants.find(item => item.flags.length > 0);
+    expect(grant, "Meridian demo data should include a flagged access grant").toBeDefined();
+
+    renderPage(<Access />);
+    await waitFor(() => expect(screen.getAllByText(grant!.identityName).length).toBeGreaterThan(0), { timeout: 15_000 });
+    const flagLabels: Record<string, string> = {
+      STALE: "Stale", NEVER_USED: "Never used", NO_MFA: "No MFA",
+      INACTIVE_IDENTITY: "Inactive identity", EXCESSIVE_LEVEL: "Excessive level",
+    };
+    for (const flag of grant!.flags) {
+      expect(screen.getAllByText(flagLabels[flag]).length).toBeGreaterThan(0);
+    }
+
+    fireEvent.click(screen.getByTestId(`row-${grant!.id}`));
+    expect(await screen.findByRole("button", { name: "Mark reviewed" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Revoke" })).toBeInTheDocument();
+    if (grant!.level !== "READ") expect(screen.getByLabelText("Access level")).toBeInTheDocument();
+  }, 30_000);
+
+  live("F7 · Threat actions match allowedTransitions and open a prefilled remediation", async () => {
+    const threats = await api.get<Array<{ id: number; title: string; status: string }>>("/api/threats");
+    const threat = threats.find(item => item.status !== "RESOLVED" && item.status !== "FALSE_POSITIVE");
+    expect(threat, "Meridian demo data should include an actionable threat").toBeDefined();
+    const detail = await api.get<{ id: number; title: string; status: string; allowedTransitions: string[] }>(`/api/threats/${threat!.id}`);
+    expect(detail.allowedTransitions.length).toBeGreaterThan(0);
+
+    const statusLabels: Record<string, string> = {
+      OPEN: "Open", INVESTIGATING: "Investigating", RESOLVED: "Resolved", FALSE_POSITIVE: "False positive",
+    };
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } })}>
+        <MemoryRouter initialEntries={["/threats"]}>
+          <AuthProvider>
+            <LiveSession>
+              <Routes>
+                <Route path="/threats" element={<Threats />} />
+                <Route path="/remediation" element={<Remediation />} />
+              </Routes>
+            </LiveSession>
+          </AuthProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    await screen.findByTestId(`row-${threat!.id}`);
+    fireEvent.click(screen.getByTestId(`row-${threat!.id}`));
+    await waitFor(() => expect(screen.getByText("Change status")).toBeInTheDocument(), { timeout: 15_000 });
+    const renderedStatuses = new Set(
+      screen.getAllByRole("button")
+        .map(button => button.textContent?.trim() ?? "")
+        .filter(label => Object.values(statusLabels).includes(label)),
+    );
+    const picker = screen.queryByRole("combobox", { name: "Move to status" }) as HTMLSelectElement | null;
+    Array.from(picker?.options ?? []).forEach(option => {
+      if (option.value) renderedStatuses.add(option.textContent ?? "");
+    });
+    expect([...renderedStatuses].sort()).toEqual(detail.allowedTransitions.map(status => statusLabels[status]).sort());
+
+    fireEvent.click(screen.getByRole("button", { name: "Raise remediation" }));
+    expect(await screen.findByRole("button", { name: "Raise finding" })).toBeInTheDocument();
+    expect(screen.getByDisplayValue(`Contain: ${threat!.title}`)).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Owner" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Due")).toHaveAttribute("type", "date");
+    expect(await screen.findByRole("option", { name: "admin@wayam.ai" })).toBeInTheDocument();
   }, 30_000);
 });

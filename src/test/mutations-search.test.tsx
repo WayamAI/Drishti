@@ -5,7 +5,11 @@ import type { ReactNode } from "react";
 import {
   useCreateAsset, useUpdateAsset, useRecomputeAssetRisk,
   useCreateVendor, useUpdateVendor, useRecomputeVendorRisk,
+  useRevokeAccess, useReviewAccess, useSetThreatStatus, useUpdateAccess,
 } from "@/hooks/useMutations";
+import {
+  useAssignRemediation, useCreateRemediation, useSetRemediationStatus,
+} from "@/hooks/useGovernance";
 import { useGlobalSearch } from "@/hooks/useGlobalSearch";
 
 /**
@@ -117,6 +121,85 @@ describe("write hooks hit the right endpoint", () => {
     await act(async () => { await result.current.mutateAsync(4); });
 
     expect(calls.find(c => c.method === "POST")?.url).toBe("http://api.test/api/vendors/4/recompute");
+  });
+
+  it("marks an access grant reviewed through its audit endpoint, not by patching access", async () => {
+    const { wrapper } = makeWrapper();
+    const { result } = renderHook(() => useReviewAccess(), { wrapper });
+
+    await act(async () => { await result.current.mutateAsync(9); });
+
+    const call = calls.find(c => c.url.endsWith("/api/access/9/review"));
+    expect(call).toMatchObject({ method: "POST", body: undefined });
+    expect(calls.some(c => c.url === "http://api.test/api/access/9" && c.method === "PATCH")).toBe(false);
+  });
+
+  it("revokes a grant through the dedicated revoke endpoint", async () => {
+    const { wrapper } = makeWrapper();
+    const { result } = renderHook(() => useRevokeAccess(), { wrapper });
+
+    await act(async () => { await result.current.mutateAsync(9); });
+
+    expect(calls.find(c => c.url.endsWith("/api/access/9/revoke"))?.method).toBe("POST");
+  });
+
+  it("reduces a grant with only the requested level", async () => {
+    const { wrapper } = makeWrapper();
+    const { result } = renderHook(() => useUpdateAccess(), { wrapper });
+
+    await act(async () => { await result.current.mutateAsync({ id: 9, level: "READ" }); });
+
+    expect(calls.find(c => c.url === "http://api.test/api/access/9" && c.method === "PATCH")?.body)
+      .toEqual({ level: "READ" });
+  });
+
+  it("posts threat status to the server transition endpoint", async () => {
+    const { wrapper } = makeWrapper();
+    const { result } = renderHook(() => useSetThreatStatus(), { wrapper });
+
+    await act(async () => { await result.current.mutateAsync({ id: 2, status: "INVESTIGATING" }); });
+
+    expect(calls.find(c => c.url.endsWith("/api/threats/2/status")))
+      .toMatchObject({ method: "POST", body: { status: "INVESTIGATING" } });
+  });
+
+  it("assigns a remediation owner through the assign endpoint", async () => {
+    const { wrapper } = makeWrapper();
+    const { result } = renderHook(() => useAssignRemediation(), { wrapper });
+
+    await act(async () => { await result.current.mutateAsync({ id: 4, ownerId: 7 }); });
+
+    expect(calls.find(c => c.url.endsWith("/api/remediations/4/assign")))
+      .toMatchObject({ method: "POST", body: { ownerId: 7 } });
+  });
+
+  it("creates a remediation with owner and due date", async () => {
+    const { wrapper } = makeWrapper();
+    const { result } = renderHook(() => useCreateRemediation(), { wrapper });
+    const dueAt = "2026-12-15T00:00:00.000Z";
+
+    await act(async () => {
+      await result.current.mutateAsync({
+        title: "Review billing access", description: "Check the grant.", recommendation: "Confirm least privilege.",
+        source: "ACCESS", ownerId: 7, dueAt,
+      });
+    });
+
+    expect(calls.find(c => c.url === "http://api.test/api/remediations" && c.method === "POST")?.body)
+      .toMatchObject({ source: "ACCESS", ownerId: 7, dueAt });
+  });
+
+  it("keeps Resolved and Accepted as distinct status writes", async () => {
+    const { wrapper } = makeWrapper();
+    const { result } = renderHook(() => useSetRemediationStatus(), { wrapper });
+
+    await act(async () => {
+      await result.current.mutateAsync({ id: 4, status: "RESOLVED" });
+      await result.current.mutateAsync({ id: 5, status: "ACCEPTED" });
+    });
+
+    expect(calls.filter(c => c.url.endsWith("/api/remediations/4/status") || c.url.endsWith("/api/remediations/5/status"))
+      .map(c => c.body)).toEqual([{ status: "RESOLVED" }, { status: "ACCEPTED" }]);
   });
 });
 

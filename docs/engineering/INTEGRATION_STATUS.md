@@ -81,3 +81,22 @@ Most of this block was already built and already real: Dashboard's headline figu
 - Open `http://localhost:8080/phi-inventory` and compare the category and volume values with the API-backed rows.
 - Open `http://localhost:8080/phi-flow`, select a red unencrypted ribbon, raise remediation and confirm the form is prefilled; cancel without saving, then export and open the downloaded SVG.
 - Open `http://localhost:8080/vendors` and check BAA statuses, connected systems and risk bands against the live register.
+
+## Block 4 — Operations: PASS
+
+| Feature | Status | Notes |
+|---|---|---|
+| Threat transitions | PASS | Live Threat drawer exposes exactly the `allowedTransitions` returned for that record; status writes use `POST /api/threats/:id/status`. |
+| Threat remediation handoff | PASS | Live Threat opens the real Remediation form with threat title/context, owner picker and due-date field prefilled/available; test cancels before creating a record. |
+| Access flags and actions | PASS | Live Access Review renders API flags plus Mark reviewed, Reduce level and Revoke controls. Their requests are distinct: review POST, level PATCH, revoke POST. |
+| Remediation ownership and due date | PASS | Live owner picker reads the backend member list; write-contract tests verify assignment and create payloads carry `ownerId` / `dueAt`. |
+| Resolved vs. Risk accepted | PASS | Summary test checks separate RESOLVED and ACCEPTED counts/labels; write tests preserve the distinct statuses. |
+| Focused operations suites | PASS | 53/53 tests across Access/Threats, Remediation, governance, and mutation hooks. |
+| Full frontend gates | PASS | `npm run lint`, `npm run build`, and `npm test` (311/311). |
+
+**Live mutation safety:** No access grant, threat, or remediation was changed in Meridian. Transition/action controls were read from the live API; write paths and payloads were verified using mocked request boundaries and backend OpenAPI.
+
+**Test now in Chrome:**
+- Open `/threats`, inspect an actionable threat, confirm only its offered status transitions appear, and open Raise remediation; verify owner and due date are available, then cancel without saving.
+- Open `/access`, select a flagged grant and inspect its flags plus Mark reviewed, Reduce level and Revoke controls. Do not submit changes to demo access records unless you intend to change the seeded data.
+- Open `/remediation` and verify owner/due fields and separate Resolved / Risk accepted counts and statuses.
