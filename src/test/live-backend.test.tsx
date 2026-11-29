@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, vi } from "vitest";
-import { render, screen, waitFor, renderHook, act } from "@testing-library/react";
+import { render, screen, waitFor, renderHook, act, fireEvent } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { execSync, spawn } from "node:child_process";
 import { useEffect, useState, type ReactNode } from "react";
@@ -324,7 +324,19 @@ describe("live backend: wired pages render real data", () => {
     // chip — so assert presence rather than uniqueness.
     expect(screen.getAllByText("Extreme").length).toBeGreaterThan(0);
     expect(screen.getAllByText("EXTREME").length).toBeGreaterThan(0);
-    expect(screen.getByText("Band = Likelihood x Impact x Exposure x Control gap (API)")).toBeInTheDocument();
+
+    // The explanation that the band weighs more than the grid's two axes
+    // lives in the row drawer, not the list — open it to check for real.
+    // "Billing Engine DB" also appears inside the matrix overflow list, so
+    // target the match whose nearest table row is the clickable one.
+    const nameMatch = screen.getAllByText("Billing Engine DB")
+      .find(el => el.closest('tr[data-testid^="row-"]'));
+    expect(nameMatch).toBeDefined();
+    fireEvent.click(nameMatch!.closest('tr[data-testid^="row-"]')!);
+    await waitFor(
+      () => expect(screen.getByText(/The grid position shows likelihood × impact only/)).toBeInTheDocument(),
+      { timeout: 15_000 },
+    );
     console.info("[live] Risks rendered with API-scored bands");
   }, 30_000);
 
@@ -367,7 +379,7 @@ describe("live backend: vendor risk", () => {
     // The compliance gap is surfaced, not buried, whenever one exists.
     const nonCompliant = raw.filter(v => v.baaStatus !== "SIGNED");
     if (nonCompliant.length) {
-      expect(screen.getByText(/BAA gap:/)).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByText(/BAA gap:/)).toBeInTheDocument(), { timeout: 15_000 });
     }
 
     console.info(`[live] vendors: ${raw.length}, without valid BAA: ${nonCompliant.length}, ` +
