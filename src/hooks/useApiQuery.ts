@@ -9,6 +9,16 @@ import { useCallback, useState } from "react";
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { api, ApiError, type PageMeta, type Paginated } from "@/lib/apiClient";
 
+/**
+ * Backoff between retries. Honours the server's own `Retry-After` on a 429
+ * (it knows when its window resets, we are guessing), otherwise doubles from
+ * 1s up to an 8s ceiling.
+ */
+const retryDelayFor = (attempt: number, error: ApiError) =>
+  error.status === 429 && error.retryAfterSeconds !== null
+    ? error.retryAfterSeconds * 1000
+    : Math.min(1000 * 2 ** attempt, 8000);
+
 export type ApiQueryResult<T> = {
   data: T | undefined;
   isLoading: boolean;
@@ -84,7 +94,7 @@ export function useApiQuery<TWire, TData = TWire>(
     staleTime,
     // Auth failures will not fix themselves by asking again.
     retry: (attempt, error) => !error.isAuthError && attempt < maxRetries,
-    retryDelay: attempt => Math.min(1000 * 2 ** attempt, 8000),
+    retryDelay: retryDelayFor,
     // Heartbeat while healthy; tighter cadence while down, so the view both
     // notices the outage and heals from it without a reload.
     refetchInterval: q => {
@@ -198,7 +208,7 @@ export function useApiList<T>(
      */
     placeholderData: previous => previous,
     retry: (attempt, error) => !error.isAuthError && attempt < maxRetries,
-    retryDelay: attempt => Math.min(1000 * 2 ** attempt, 8000),
+    retryDelay: retryDelayFor,
     refetchInterval: q => {
       if (q.state.status === "error") {
         return q.state.error?.isAuthError ? false : reconnectIntervalMs;

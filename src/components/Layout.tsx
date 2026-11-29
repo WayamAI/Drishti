@@ -14,6 +14,10 @@ import { useTheme } from "@/hooks/use-theme";
 import { useAuth } from "@/hooks/use-auth";
 import { useThreatSummary } from "@/hooks/useThreats";
 import { useGlobalSearch, ENTITY_LABEL } from "@/hooks/useGlobalSearch";
+import { useNotifications, useNotificationUnreadCount, useMarkNotificationRead, useMarkAllNotificationsRead } from "@/hooks/useNotifications";
+import { listAsQuery } from "@/lib/listQuery";
+import { toApiError, notifyApiError } from "@/lib/apiErrors";
+import type { ApiNotification } from "@/lib/apiTypes";
 import { cn } from "@/lib/utils";
 
 /**
@@ -41,6 +45,7 @@ const NAV: NavGroup[] = [
     label: "Inventory",
     items: [
       { to: "/assets", label: "Assets", domainIcon: "asset" },
+      { to: "/phi-inventory", label: "PHI Inventory", domainIcon: "phi" },
       { to: "/vendors", label: "Vendors", domainIcon: "vendor" },
     ],
   },
@@ -56,6 +61,7 @@ const NAV: NavGroup[] = [
     items: [
       { to: "/controls", label: "Controls", domainIcon: "control" },
       { to: "/policies", label: "Policies", domainIcon: "audit" },
+      { to: "/reports", label: "Reports", domainIcon: "risk" },
       // The audit trail is ADMIN-only server-side; mirror that here so we
       // never offer a door the API will close.
       { to: "/audit", label: "Audit Trail", domainIcon: "audit", requireRole: ["ADMIN"] },
@@ -74,6 +80,7 @@ const NAV: NavGroup[] = [
 const PAGE_TITLES: Record<string, string> = {
   "/": "Governance Overview",
   "/assets": "Asset Inventory",
+  "/phi-inventory": "PHI Inventory",
   "/phi-flow": "PHI Data Flow Map",
   "/access": "Access & Identity Review",
   "/vendors": "Vendor Risk",
@@ -83,6 +90,7 @@ const PAGE_TITLES: Record<string, string> = {
   "/remediation": "Remediation",
   "/controls": "Controls",
   "/policies": "Policies",
+  "/reports": "Reports",
   "/audit": "Audit Trail",
   "/users": "Identities & Members",
   "/settings": "Settings",
@@ -135,6 +143,26 @@ export default function Layout({ children }: { children: ReactNode }) {
   const activeItem = activeGroup?.items.find(isActive);
 
   const [notifOpen, setNotifOpen] = useState(false);
+  const notificationUnread = useNotificationUnreadCount();
+  const notificationList = useNotifications({ pageSize: 25 }, { enabled: notifOpen });
+  const markNotificationRead = useMarkNotificationRead();
+  const markAllNotificationsRead = useMarkAllNotificationsRead();
+
+  const openNotification = (item: ApiNotification) => {
+    if (!item.read) {
+      markNotificationRead.mutate(item.id, { onError: notifyApiError });
+    }
+    setNotifOpen(false);
+    const destinations: Record<ApiNotification["type"], string> = {
+      THREAT_NEW_HIGH_SEVERITY: "/threats",
+      REMEDIATION_OVERDUE: "/remediation",
+      VENDOR_BAA_INVALID: "/vendors",
+      VENDOR_ASSESSMENT_OVERDUE: "/vendors",
+      POLICY_REVIEW_OVERDUE: "/policies",
+      ACCESS_GRANT_FLAGGED: "/access",
+    };
+    navigate(`${destinations[item.type]}?open=${item.entityId}`);
+  };
 
   /* ------------------------------------------------------ refresh */
 
@@ -447,12 +475,19 @@ export default function Layout({ children }: { children: ReactNode }) {
               <AppIcon name="refresh" size="xs" spin={refreshing || inFlight > 0} className="text-icon-quaternary" />
             </button>
 
-            <IconButton
-              icon="notification"
-              aria-label="Notifications"
-              size="sm"
-              onClick={() => setNotifOpen(true)}
-            />
+            <span className="relative inline-flex">
+              <IconButton
+                icon="notification"
+                aria-label={notificationUnread.data?.count ? `Notifications, ${notificationUnread.data.count} unread` : "Notifications"}
+                size="sm"
+                onClick={() => setNotifOpen(true)}
+              />
+              {!!notificationUnread.data?.count && (
+                <span aria-hidden="true" className="pointer-events-none absolute -right-1 -top-1 min-w-4 rounded-full bg-solid-error px-1 text-center text-[10px] leading-4 text-on-solid-error">
+                  {notificationUnread.data.count > 99 ? "99+" : notificationUnread.data.count}
+                </span>
+              )}
+            </span>
           </div>
         </header>
 
@@ -524,24 +559,47 @@ export default function Layout({ children }: { children: ReactNode }) {
         </div>
       )}
 
-      {/*
-        Notifications have no backend. Rather than a fabricated feed with an
-        invented unread count, this says so. The contract for a real event
-        stream is in docs/api-contract.md.
-      */}
       <SlideOver open={notifOpen} onClose={() => setNotifOpen(false)} width={380} title="Notifications">
-        <EmptyState
-          icon="notification"
-          art="emptyNotifications"
-          title="No notifications"
-          message="Drishti will surface new threats, risk-band changes and failed imports here once the events API is connected."
-          height={320}
-        />
-        <div className="mt-2 flex justify-center">
-          <Btn variant="outline" onClick={() => { setNotifOpen(false); navigate("/threats"); }}>
-            View open threats
-          </Btn>
-        </div>
+        {!!notificationUnread.data?.count && (
+          <div className="mb-3 flex justify-end">
+            <Btn
+              variant="outline"
+              disabled={markAllNotificationsRead.isPending}
+              onClick={() => markAllNotificationsRead.mutate(undefined, { onError: notifyApiError })}
+            >
+              {markAllNotificationsRead.isPending ? "Marking…" : "Mark all read"}
+            </Btn>
+          </div>
+        )}
+        {notificationList.isLoading ? (
+          <p role="status" className="py-10 text-center text-body-sm text-tertiary">Loading notifications…</p>
+        ) : notificationList.isError ? (
+          <div role="alert" className="py-8 text-center">
+            <p className="text-body-sm text-feedback-error">{toApiError(notificationList.error)?.message ?? "Notifications are unavailable."}</p>
+            <Btn variant="outline" className="mt-3" onClick={() => void notificationList.refresh()}>Retry</Btn>
+          </div>
+        ) : (notificationList.data ?? []).length === 0 ? (
+          <EmptyState icon="notification" art="emptyNotifications" title="No notifications" message="New alerts will appear here." height={260} />
+        ) : (
+          <ul className="divide-y divide-muted">
+            {(notificationList.data ?? []).map(item => (
+              <li key={item.id}>
+                <button
+                  type="button"
+                  onClick={() => openNotification(item)}
+                  className={cn("w-full px-1 py-3 text-left hover:bg-action", !item.read && "border-l-2 border-active pl-2")}
+                >
+                  <span className="flex items-start justify-between gap-2">
+                    <span className="text-body-sm font-medium text-primary">{item.title}</span>
+                    {!item.read && <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-feedback-info-icon" />}
+                  </span>
+                  <span className="mt-1 block text-caption text-secondary">{item.body}</span>
+                  <span className="mt-1 block text-caption text-tertiary">{new Date(item.createdAt).toLocaleString()}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
       </SlideOver>
     </div>
   );

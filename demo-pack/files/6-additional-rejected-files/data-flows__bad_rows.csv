@@ -1,0 +1,3 @@
+sourceAssetName,targetAssetName,phiTypeName,recordsPerDay,encrypted
+Cardiology EHR,Billing Database,Billing & Claims,-500,true
+Nonexistent System,Billing Database,Billing & Claims,100,true

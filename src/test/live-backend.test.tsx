@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeAll, vi } from "vitest";
-import { render, screen, waitFor, renderHook, act } from "@testing-library/react";
+import { render, screen, waitFor, renderHook, act, fireEvent } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { execSync, spawn } from "node:child_process";
 import { useEffect, useState, type ReactNode } from "react";
-import { MemoryRouter, Navigate, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Navigate, Route, Routes, useSearchParams } from "react-router-dom";
 import { AuthProvider } from "@/components/AuthProvider";
 import { useAuth } from "@/hooks/use-auth";
 import ProtectedRoute from "@/components/ProtectedRoute";
@@ -13,9 +13,14 @@ import { useRisks, useRiskMatrix } from "@/hooks/useRisks";
 import { toMatrixRisks } from "@/lib/mappers";
 import { DataState } from "@/components/DataState";
 import { listAsQuery } from "@/lib/listQuery";
+import Access from "@/pages/Access";
+import Assets from "@/pages/Assets";
 import PhiFlow from "@/pages/PhiFlow";
+import PhiInventory from "@/pages/PhiInventory";
+import Remediation from "@/pages/Remediation";
 import Risks from "@/pages/Risks";
 import Dashboard from "@/pages/Dashboard";
+import Threats from "@/pages/Threats";
 import Vendors from "@/pages/Vendors";
 
 /**
@@ -303,6 +308,28 @@ describe("live backend: risk bands", () => {
 
 describe("live backend: wired pages render real data", () => {
 
+  live("F1 · Asset Inventory opens a drawer from a real asset row", async () => {
+    const assets = await api.get<Array<{ id: number; name: string }>>("/api/assets");
+    expect(assets.length).toBeGreaterThan(0);
+    const first = assets[0]!;
+
+    renderPage(<Assets />);
+    await waitFor(() => expect(screen.getByText(first.name)).toBeInTheDocument(), { timeout: 15_000 });
+    fireEvent.click(screen.getByTestId(`row-${first.id}`));
+
+    await waitFor(() => expect(screen.getByRole("tab", { name: /Overview/ })).toBeInTheDocument(), { timeout: 15_000 });
+    expect(screen.getByRole("tab", { name: /PHI/ })).toBeInTheDocument();
+  }, 30_000);
+
+  live("F3 · PHI Inventory renders real categories, systems and volumes", async () => {
+    const categories = await api.get<Array<{ name: string; recordsHeld: number }>>("/api/phi-inventory");
+    const first = categories[0]!;
+    renderPage(<PhiInventory />);
+    await waitFor(() => expect(screen.getAllByText(first.name).length).toBeGreaterThan(0), { timeout: 15_000 });
+    expect(screen.getByText(first.recordsHeld.toLocaleString("en-US"))).toBeInTheDocument();
+    console.info(`[live] PhiInventory rendered ${categories.length} categories`);
+  }, 30_000);
+
   live("F4 · PHI Flow draws the seeded systems and derives its summary", async () => {
     renderPage(<PhiFlow />);
     await waitFor(() => expect(screen.getByText("Epic EHR Core")).toBeInTheDocument(), { timeout: 15_000 });
@@ -316,6 +343,76 @@ describe("live backend: wired pages render real data", () => {
     console.info(`[live] PhiFlow rendered ${flows.length} flows`);
   }, 30_000);
 
+  live("F4 · PHI Flow marks unencrypted ribbons red, exports SVG and prefills remediation", async () => {
+    const flows = await api.get<Array<{ source: string; target: string; phiType: string; encrypted: boolean }>>("/api/dataflows");
+    const violation = flows.find(flow => !flow.encrypted);
+    expect(violation, "the seeded demo needs an unencrypted flow").toBeDefined();
+
+    const originalCreate = Object.getOwnPropertyDescriptor(URL, "createObjectURL");
+    const originalRevoke = Object.getOwnPropertyDescriptor(URL, "revokeObjectURL");
+    const createObjectURL = vi.fn((_blob: Blob | MediaSource) => "blob:phi-flow");
+    const revokeObjectURL = vi.fn();
+    Object.defineProperty(URL, "createObjectURL", { configurable: true, value: createObjectURL });
+    Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: revokeObjectURL });
+    const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+    function RemediationProbe() {
+      const [params] = useSearchParams();
+      return <div data-testid="remediation-prefill">{["new", "new.source", "new.title"].map(key => params.get(key)).join("|")}</div>;
+    }
+
+    try {
+      render(
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } })}>
+          <MemoryRouter initialEntries={["/phi-flow"]}>
+            <AuthProvider>
+              <LiveSession>
+                <Routes>
+                  <Route path="/phi-flow" element={<PhiFlow />} />
+                  <Route path="/remediation" element={<RemediationProbe />} />
+                </Routes>
+              </LiveSession>
+            </AuthProvider>
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+
+      const ribbons = await screen.findAllByRole("button", { name: /unencrypted in transit/ });
+      const ribbon = ribbons.find(element =>
+        element.getAttribute("aria-label")?.startsWith(`${violation!.source} to ${violation!.target}`),
+      );
+      expect(ribbon).toBeDefined();
+      expect(ribbon).toHaveAttribute("fill", "var(--sem-severity-critical)");
+      fireEvent.click(ribbon);
+      expect(await screen.findByRole("button", { name: "Raise remediation" })).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "Export" }));
+      expect(createObjectURL).toHaveBeenCalledOnce();
+      const [svgBlob] = createObjectURL.mock.calls[0];
+      expect((svgBlob as Blob).type).toBe("image/svg+xml;charset=utf-8");
+      const svgText = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(reader.error);
+        reader.readAsText(svgBlob as Blob);
+      });
+      expect(svgText).toContain("<svg");
+      expect(anchorClick).toHaveBeenCalledOnce();
+      expect(revokeObjectURL).toHaveBeenCalledOnce();
+
+      fireEvent.click(screen.getByRole("button", { name: "Raise remediation" }));
+      const prefill = await screen.findByTestId("remediation-prefill");
+      expect(prefill.textContent).toContain("1|CONTROL|");
+      expect(prefill.textContent).toContain(`Encrypt ${violation!.phiType} in transit: ${violation!.source} → ${violation!.target}`);
+    } finally {
+      anchorClick.mockRestore();
+      if (originalCreate) Object.defineProperty(URL, "createObjectURL", originalCreate);
+      else Reflect.deleteProperty(URL, "createObjectURL");
+      if (originalRevoke) Object.defineProperty(URL, "revokeObjectURL", originalRevoke);
+      else Reflect.deleteProperty(URL, "revokeObjectURL");
+    }
+  }, 30_000);
+
   live("F5 · Risk Register renders API bands including EXTREME", async () => {
     renderPage(<Risks />);
     await waitFor(() => expect(screen.getAllByText("Billing Engine DB").length).toBeGreaterThan(0), { timeout: 15_000 });
@@ -324,7 +421,19 @@ describe("live backend: wired pages render real data", () => {
     // chip — so assert presence rather than uniqueness.
     expect(screen.getAllByText("Extreme").length).toBeGreaterThan(0);
     expect(screen.getAllByText("EXTREME").length).toBeGreaterThan(0);
-    expect(screen.getByText("Band = Likelihood x Impact x Exposure x Control gap (API)")).toBeInTheDocument();
+
+    // The explanation that the band weighs more than the grid's two axes
+    // lives in the row drawer, not the list — open it to check for real.
+    // "Billing Engine DB" also appears inside the matrix overflow list, so
+    // target the match whose nearest table row is the clickable one.
+    const nameMatch = screen.getAllByText("Billing Engine DB")
+      .find(el => el.closest('tr[data-testid^="row-"]'));
+    expect(nameMatch).toBeDefined();
+    fireEvent.click(nameMatch!.closest('tr[data-testid^="row-"]')!);
+    await waitFor(
+      () => expect(screen.getByText(/The grid position shows likelihood × impact only/)).toBeInTheDocument(),
+      { timeout: 15_000 },
+    );
     console.info("[live] Risks rendered with API-scored bands");
   }, 30_000);
 
@@ -367,10 +476,107 @@ describe("live backend: vendor risk", () => {
     // The compliance gap is surfaced, not buried, whenever one exists.
     const nonCompliant = raw.filter(v => v.baaStatus !== "SIGNED");
     if (nonCompliant.length) {
-      expect(screen.getByText(/BAA gap:/)).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByText(/BAA gap:/)).toBeInTheDocument(), { timeout: 15_000 });
     }
 
     console.info(`[live] vendors: ${raw.length}, without valid BAA: ${nonCompliant.length}, ` +
       `bands: ${JSON.stringify([...new Set(raw.map(v => v.risk?.band ?? "UNSCORED"))])}`);
+  }, 30_000);
+});
+
+describe("live backend: operations", () => {
+  live("F7 · Access Review shows live flags and action controls without changing the grant", async () => {
+    const grants = await api.get<Array<{ id: number; identityName: string; flags: string[]; level: string }>>("/api/access");
+    const grant = grants.find(item => item.flags.length > 0);
+    expect(grant, "Meridian demo data should include a flagged access grant").toBeDefined();
+
+    renderPage(<Access />);
+    await waitFor(() => expect(screen.getAllByText(grant!.identityName).length).toBeGreaterThan(0), { timeout: 15_000 });
+    const flagLabels: Record<string, string> = {
+      STALE: "Stale", NEVER_USED: "Never used", NO_MFA: "No MFA",
+      INACTIVE_IDENTITY: "Inactive identity", EXCESSIVE_LEVEL: "Excessive level",
+    };
+    for (const flag of grant!.flags) {
+      expect(screen.getAllByText(flagLabels[flag]).length).toBeGreaterThan(0);
+    }
+
+    fireEvent.click(screen.getByTestId(`row-${grant!.id}`));
+    expect(await screen.findByRole("button", { name: "Mark reviewed" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Revoke" })).toBeInTheDocument();
+    if (grant!.level !== "READ") expect(screen.getByLabelText("Access level")).toBeInTheDocument();
+  }, 30_000);
+
+  live("F7 · Threat actions match allowedTransitions and open a prefilled remediation", async () => {
+    const threats = await api.get<Array<{ id: number; title: string; status: string }>>("/api/threats");
+    const threat = threats.find(item => item.status !== "RESOLVED" && item.status !== "FALSE_POSITIVE");
+    expect(threat, "Meridian demo data should include an actionable threat").toBeDefined();
+    const detail = await api.get<{ id: number; title: string; status: string; allowedTransitions: string[] }>(`/api/threats/${threat!.id}`);
+    expect(detail.allowedTransitions.length).toBeGreaterThan(0);
+
+    const statusLabels: Record<string, string> = {
+      OPEN: "Open", INVESTIGATING: "Investigating", RESOLVED: "Resolved", FALSE_POSITIVE: "False positive",
+    };
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } })}>
+        <MemoryRouter initialEntries={["/threats"]}>
+          <AuthProvider>
+            <LiveSession>
+              <Routes>
+                <Route path="/threats" element={<Threats />} />
+                <Route path="/remediation" element={<Remediation />} />
+              </Routes>
+            </LiveSession>
+          </AuthProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    await screen.findByTestId(`row-${threat!.id}`);
+    fireEvent.click(screen.getByTestId(`row-${threat!.id}`));
+    await waitFor(() => expect(screen.getByText("Change status")).toBeInTheDocument(), { timeout: 15_000 });
+    const renderedStatuses = new Set(
+      screen.getAllByRole("button")
+        .map(button => button.textContent?.trim() ?? "")
+        .filter(label => Object.values(statusLabels).includes(label)),
+    );
+    const picker = screen.queryByRole("combobox", { name: "Move to status" }) as HTMLSelectElement | null;
+    Array.from(picker?.options ?? []).forEach(option => {
+      if (option.value) renderedStatuses.add(option.textContent ?? "");
+    });
+    expect([...renderedStatuses].sort()).toEqual(detail.allowedTransitions.map(status => statusLabels[status]).sort());
+
+    fireEvent.click(screen.getByRole("button", { name: "Raise remediation" }));
+    expect(await screen.findByRole("button", { name: "Raise finding" })).toBeInTheDocument();
+    expect(screen.getByDisplayValue(`Contain: ${threat!.title}`)).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Owner" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Due")).toHaveAttribute("type", "date");
+    expect(await screen.findByRole("option", { name: "admin@wayam.ai" })).toBeInTheDocument();
+  }, 30_000);
+});
+
+describe("live backend: governance exports", () => {
+  live("F8 · Policy, audit integrity, CSV and risk report endpoints are reachable", async () => {
+    const settings = await api.get<{ policyLibraryUrl: string | null }>("/api/organization/settings");
+    expect("policyLibraryUrl" in settings).toBe(true);
+
+    const policies = await api.list<{ id: number; documentUrl: string | null }>("/api/policies");
+    expect(policies.items.length).toBeGreaterThan(0);
+    expect(policies.items[0]).toHaveProperty("documentUrl");
+
+    const integrity = await api.get<{ intact: boolean; checked: number; firstBrokenId: number | null }>("/api/audit/verify");
+    expect(typeof integrity.intact).toBe("boolean");
+    console.info(`[live] Audit chain integrity: ${integrity.intact ? "intact" : "failed"} (${integrity.checked} checked)`);
+
+    const [auditCsv, riskPdf, riskCsv] = await Promise.all([
+      api.download("/api/audit?format=csv"),
+      api.download("/api/reports/risk-assessment.pdf"),
+      api.download("/api/reports/risk-assessment.csv"),
+    ]);
+    expect(auditCsv.filename).toBe("audit-log.csv");
+    expect(riskPdf.filename).toBe("risk-assessment.pdf");
+    expect(riskCsv.filename).toBe("risk-assessment.csv");
+    expect(auditCsv.blob.size).toBeGreaterThan(0);
+    expect(riskPdf.blob.size).toBeGreaterThan(0);
+    expect(riskCsv.blob.size).toBeGreaterThan(0);
   }, 30_000);
 });

@@ -15,7 +15,7 @@ import {
 } from "@/hooks/useGovernance";
 import { useListControls } from "@/hooks/useListControls";
 import { useCanWrite } from "@/hooks/use-auth";
-import { describeApiError, toApiError } from "@/lib/apiErrors";
+import { describeApiError, notifyApiError, toApiError } from "@/lib/apiErrors";
 import { notify } from "@/lib/notify";
 import type {
   ApiRemediation, RemediationSeverity, RemediationStatus,
@@ -251,6 +251,7 @@ export default function Remediation() {
       <Card className="p-4">
         <DataTable
           label="Remediation findings"
+          csvExport={{ path: "/api/remediations", params: controls.params }}
           query={listAsQuery(items)}
           server={{
             meta: items.meta,
@@ -323,7 +324,7 @@ function RemediationDrawer({
       await fn();
       notify.success(ok);
     } catch (err) {
-      notify.error(describeApiError(toApiError(err)).message);
+      notifyApiError(err);
     }
   };
 

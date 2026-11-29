@@ -9,6 +9,10 @@ import { DataState } from "@/components/DataState";
 import type { ApiQueryResult, ApiListResult } from "@/hooks/useApiQuery";
 import type { PageMeta } from "@/lib/apiClient";
 import { LOCALE } from "@/lib/format";
+import { api, toQuery } from "@/lib/apiClient";
+import { downloadBlob } from "@/lib/download";
+import { notifyApiError } from "@/lib/apiErrors";
+import { notify } from "@/lib/notify";
 
 /**
  * The one table in Drishti.
@@ -109,6 +113,10 @@ export type DataTableProps<T> = {
   className?: string;
   /** Present when the API paginates this collection. */
   server?: ServerPagination;
+  /** API-backed CSV export. Pagination is excluded; active filters/search remain. */
+  csvExport?:
+    | { path: string; params?: Record<string, unknown> }
+    | { exportRows: (rows: T[]) => Promise<void> };
 };
 
 const HIDE_BELOW: Record<NonNullable<Column<unknown>["hideBelow"]>, string> = {
@@ -153,6 +161,7 @@ function DataTableInner<T>({
   label,
   className,
   server,
+  csvExport,
 }: Omit<DataTableProps<T>, "query" | "rows"> & { rows: T[] }) {
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState(initialSort ?? null);
@@ -161,6 +170,7 @@ function DataTableInner<T>({
     () => new Set(columns.filter(c => c.defaultHidden).map(c => c.id)),
   );
   const [colMenuOpen, setColMenuOpen] = useState(false);
+  const [exportingCsv, setExportingCsv] = useState(false);
   const colMenuRef = useRef<HTMLDivElement>(null);
   const tableId = useId();
 
@@ -252,7 +262,31 @@ function DataTableInner<T>({
   };
 
   const hasSearchBox = server ? Boolean(server.onSearch) : searchable.length > 0;
-  const showToolbar = hasSearchBox || toolbar || toolbarEnd || columns.some(c => c.defaultHidden !== undefined);
+  const showToolbar = hasSearchBox || toolbar || toolbarEnd || csvExport || columns.some(c => c.defaultHidden !== undefined);
+
+  const exportCsv = async () => {
+    if (!csvExport) return;
+    setExportingCsv(true);
+    try {
+      if ("exportRows" in csvExport) {
+        await csvExport.exportRows(filtered);
+      } else {
+        const params = { ...(csvExport.params ?? {}) };
+        delete params.page;
+        delete params.pageSize;
+        const { blob, filename } = await api.download(
+          `${csvExport.path}${toQuery({ ...params, format: "csv" })}`,
+        );
+        const fallbackName = csvExport.path.split("/").filter(Boolean).at(-1) ?? "export";
+        downloadBlob(blob, filename ?? `drishti-${fallbackName}.csv`);
+      }
+      notify.success(`${label} CSV downloaded`);
+    } catch (error) {
+      notifyApiError(error);
+    } finally {
+      setExportingCsv(false);
+    }
+  };
 
   return (
     <div className={cn("flex flex-col gap-3", className)}>
@@ -288,6 +322,12 @@ function DataTableInner<T>({
           {toolbar}
 
           <div className="ml-auto flex items-center gap-2">
+            {csvExport && (
+              <Btn variant="outline" onClick={() => void exportCsv()} disabled={exportingCsv}>
+                <AppIcon name="download" size="sm" />
+                {exportingCsv ? "Exporting…" : "Export CSV"}
+              </Btn>
+            )}
             {toolbarEnd}
             <div className="relative" ref={colMenuRef}>
               <IconButton

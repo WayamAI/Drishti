@@ -70,6 +70,8 @@ export type ImportMutation = {
   reset: () => void;
 };
 
+export type ImportTemplateFormat = "csv" | "xlsx";
+
 /**
  * One upload, one report.
  *
@@ -147,18 +149,17 @@ export function useTemplateDownload() {
   const [isDownloading, setDownloading] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
 
-  const download = useCallback(async (entity: ImportEntity) => {
+  const download = useCallback(async (entity: ImportEntity, format: ImportTemplateFormat = "csv") => {
     setDownloading(true);
     setError(null);
     try {
-      const { blob, filename } = await api.download(`/api/import/${entity}/template`);
+      const { blob, filename } = await api.download(`/api/import/${entity}/template?format=${format}`);
       const href = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = href;
       // Server-provided Content-Disposition wins; this is only the fallback
-      // for a response without one. The API now sends
-      // `drishti-<entity>-template.csv`, so the two agree.
-      anchor.download = filename ?? `drishti-${entity}-template.csv`;
+      // for a response without one.
+      anchor.download = filename ?? `drishti-${entity}-template.${format}`;
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();
