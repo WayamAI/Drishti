@@ -110,6 +110,14 @@ async function attemptRefresh(): Promise<string | null> {
 /** Auth routes must never trigger a refresh — that is how you build a loop. */
 const isAuthPath = (path: string) => path.startsWith("/api/auth/");
 
+/**
+ * Refresh and logout are cookie-authenticated, so the API demands this
+ * header as a CSRF guard — a bare cross-site POST can make the browser send
+ * the cookie, but cannot set a custom header. The value is never checked,
+ * only its presence; a missing header gets 403.
+ */
+const CSRF_REQUIRED_PATHS = new Set(["/api/auth/refresh", "/api/auth/logout"]);
+
 /** Base URL without a trailing slash, so path joining stays predictable. */
 export function getApiBaseUrl(): string {
   const raw = import.meta.env.VITE_API_BASE_URL;
@@ -192,6 +200,7 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
   const finalHeaders = new Headers(headers);
   finalHeaders.set("Accept", "application/json");
   if (body !== undefined) finalHeaders.set("Content-Type", "application/json");
+  if (CSRF_REQUIRED_PATHS.has(path)) finalHeaders.set("X-Drishti-Csrf", "1");
 
   if (authTokenGetter) {
     const token = await authTokenGetter();

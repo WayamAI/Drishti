@@ -11,7 +11,7 @@ import { useThreats, useThreatSummary, useThreat } from "@/hooks/useThreats";
 import { useListControls } from "@/hooks/useListControls";
 import { useSetThreatStatus } from "@/hooks/useMutations";
 import { useCanWrite } from "@/hooks/use-auth";
-import { describeApiError, toApiError } from "@/lib/apiErrors";
+import { describeApiError, notifyApiError, toApiError } from "@/lib/apiErrors";
 import { notify } from "@/lib/notify";
 import type { ApiThreat, ThreatSeverity, ThreatStatus } from "@/lib/apiTypes";
 import type { Tone } from "@/lib/tone";
@@ -251,7 +251,7 @@ function ThreatDrawer({ id, onClose }: { id: number | null; onClose: () => void 
     } catch (err) {
       // A 409 here means the server rejected the transition — surface its
       // message rather than a generic failure, because it names the legal set.
-      notify.error(describeApiError(toApiError(err)).message);
+      notifyApiError(err);
     }
   };
 

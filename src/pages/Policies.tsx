@@ -11,7 +11,7 @@ import {
 } from "@/hooks/useGovernance";
 import { useListControls } from "@/hooks/useListControls";
 import { useIsAdmin } from "@/hooks/use-auth";
-import { describeApiError, toApiError } from "@/lib/apiErrors";
+import { describeApiError, notifyApiError, toApiError } from "@/lib/apiErrors";
 import { notify } from "@/lib/notify";
 import type { ApiPolicy, PolicyStatus } from "@/lib/apiTypes";
 import type { Tone } from "@/lib/tone";
@@ -205,7 +205,7 @@ function PolicyDrawer({ id, onClose, isAdmin }: {
       await update.mutateAsync({ id: p.id, patch: { status } });
       notify.success(`Policy moved to ${STATUS_LABEL[status]}`);
     } catch (err) {
-      notify.error(describeApiError(toApiError(err)).message);
+      notifyApiError(err);
     }
   };
 

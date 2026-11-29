@@ -15,7 +15,7 @@ import { useRisks, useRiskMatrix } from "@/hooks/useRisks";
 import { useListControls } from "@/hooks/useListControls";
 import { useRecomputeAssetRisk } from "@/hooks/useMutations";
 import { useCanWrite } from "@/hooks/use-auth";
-import { describeApiError, toApiError } from "@/lib/apiErrors";
+import { describeApiError, notifyApiError, toApiError } from "@/lib/apiErrors";
 import { notify } from "@/lib/notify";
 import type { ApiRisk, RiskBand } from "@/lib/apiTypes";
 import { LOCALE, DATE_OPTIONS } from "@/lib/format";
@@ -238,7 +238,7 @@ function RiskDrawer({
       const next = await recompute.mutateAsync(risk.assetId);
       notify.success(`Risk rescored: ${formatScore(next.score)} (${next.band})`);
     } catch (err) {
-      notify.error(describeApiError(toApiError(err)).message);
+      notifyApiError(err);
     }
   };
 

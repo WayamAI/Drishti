@@ -12,7 +12,7 @@ import { useListControls } from "@/hooks/useListControls";
 import { daysAgo, daysAgoLabel } from "@/lib/dates";
 import { useRevokeAccess, useReviewAccess, useUpdateAccess } from "@/hooks/useMutations";
 import { useCanWrite } from "@/hooks/use-auth";
-import { describeApiError, toApiError } from "@/lib/apiErrors";
+import { describeApiError, notifyApiError, toApiError } from "@/lib/apiErrors";
 import { notify } from "@/lib/notify";
 import type { ApiAccessGrant, AccessFlag, AccessLevel } from "@/lib/apiTypes";
 import type { Tone } from "@/lib/tone";
@@ -282,7 +282,7 @@ function AccessDrawer({
       await fn();
       notify.success(ok);
     } catch (err) {
-      notify.error(describeApiError(toApiError(err)).message);
+      notifyApiError(err);
     }
   };
 

@@ -11,7 +11,7 @@ import {
 } from "@/hooks/useGovernance";
 import { useListControls } from "@/hooks/useListControls";
 import { useCanWrite, useIsAdmin } from "@/hooks/use-auth";
-import { describeApiError, toApiError } from "@/lib/apiErrors";
+import { describeApiError, notifyApiError, toApiError } from "@/lib/apiErrors";
 import { notify } from "@/lib/notify";
 import type {
   ApiControl, ControlStatus, ControlCategory, ControlEffectiveness,
@@ -281,7 +281,7 @@ function ControlDrawer({ id, onClose, canAssess, isAdmin }: {
       });
       notify.success("Assessment recorded");
     } catch (err) {
-      notify.error(describeApiError(toApiError(err)).message);
+      notifyApiError(err);
     }
   };
 
