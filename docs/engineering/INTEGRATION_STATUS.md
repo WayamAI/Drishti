@@ -39,3 +39,27 @@ Backend and frontend dev servers were already running against the correct projec
 - Check Mailpit (`http://localhost:8025`) for the reset email, open its link (`/reset-password?token=...`), set a new password, confirm it signs in after.
 - Trigger any mutation that fails (e.g. disconnect the backend) and confirm the toast shows a message plus a `(Ref: ...)` id.
 - Leave a tab open and idle past an access-token expiry (or throttle the clock) to see the silent 401→refresh→retry.
+
+## Block 2 — Dashboard and Risk Register: PASS
+
+Most of this block was already built and already real: Dashboard's headline figures, Action Centre, Exposure panel and risk matrix were all wired to live hooks (`useAssets`, `useRisks`/`useRiskMatrix`, `useRawDataFlows`, `useVendors`, `useAccessSummary`, `useThreatSummary`) with no mock data, and the Action Centre's deep links were already pre-filtered (`/threats?severity=CRITICAL`, `/risks?band=EXTREME`, `/access?flaggedOnly=true`). The Risk Register's URL-backed `open=` param, matrix, table and four-factor side panel were already in place too.
+
+| Feature | Status | Notes |
+|---|---|---|
+| Dashboard headline figures | PASS (pre-existing) | All computed from live endpoints; no hardcoded composite score. |
+| Action Centre deep links | PASS (pre-existing) | Pre-filtered query strings into Threats/Risks/Vendors/PHI Flow/Access. |
+| Risk distribution | PASS (pre-existing) | `MiniBar` + per-band counts on both Dashboard and Risk Register. |
+| Risk matrix | PASS (pre-existing) | Shared `RiskMatrix` component, both pages, click-through to the register with the row pre-selected. |
+| Risk side panel — four factors | PASS (pre-existing) | Likelihood/impact/exposure/control gap, from the API, never re-derived client-side. |
+| Risk side panel — reasons + history | **NEW** | Added `GET /api/assets/:id/risk-history` hook (`useAssetRiskHistory`) and a History section in the drawer: each past recomputation's reason (mapped from the `RiskChangeReason` enum), score/band/delta and who changed it, newest first. |
+| Risk side panel — overrides | **NEW** | Added `POST /api/assets/:id/assessment` mutation (`useAssessAsset`) and an "Override assessment" disclosure: likelihood/impact (always required judgement) plus optional exposure/control gap pins, matching the backend's override contract exactly (supplying either pins it against auto-derivation). |
+| Recompute | PASS (pre-existing) | `POST /api/risks/:assetId/recompute`, already wired. |
+| URL state | PARTIAL | `open=<riskId>` is bidirectional (selecting a row updates the URL, a deep link opens the drawer). The band filter chip is read from the URL on deep-link/mount but not written back as the user changes it — a narrower gap than "no URL state," not fixed here to avoid scope creep this close to the deadline. |
+| `npm run lint` / `tsc --noEmit` / `npm run test` | PASS | Clean; 299/299. |
+
+**Not exercised against the live Meridian data**: the new override mutation (`POST /assets/:id/assessment`) was verified against the backend's route/schema source, not fired against the real demo org — a smoke test would have written a spurious history row into tonight's dataset. Please exercise it once in Chrome yourself before the demo if you want it proven end-to-end.
+
+**Test now in Chrome:**
+- Open a risk's side panel from either the Dashboard matrix or the Risk Register, confirm the four factors, then scroll to History and confirm past recomputations list with a plain-language reason.
+- Click "Override assessment", change likelihood/impact (and optionally pin exposure or control gap), save, and confirm the toast + an updated History row.
+- From the Dashboard, click an Action Centre finding (e.g. "Vendors without a valid BAA") and confirm the destination screen opens pre-filtered. Note: "Assets at extreme risk" won't appear in Meridian's current seed data — see the EXTREME-band gap logged in `BACKEND_REQUESTS.md`.

@@ -1,7 +1,7 @@
 import { BAND_FILL } from "@/lib/tone";
 import { useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { Card, Badge, Btn, SectionHeader, SlideOver } from "@/components/ui-bits";
+import { Card, Badge, Btn, Select, SectionHeader, SlideOver } from "@/components/ui-bits";
 import { AppIcon } from "@/components/AppIcon";
 import { RiskMatrix } from "@/components/RiskMatrix";
 import { DataState } from "@/components/DataState";
@@ -10,15 +10,17 @@ import { listAsQuery } from "@/lib/listQuery";
 import {
   PageHeader, MetricCard, RiskBadge, RiskScore, Field, FieldGroup, FilterBar, EntityAvatar, MiniBar,
 } from "@/components/ui-patterns";
-import { formatScore, BAND_TONE, BAND_ORDER, bandRank } from "@/lib/risk";
+import { formatScore, RISK_CHANGE_REASON_LABEL, BAND_TONE, BAND_ORDER, bandRank } from "@/lib/risk";
 import { useRisks, useRiskMatrix } from "@/hooks/useRisks";
+import { useAssetRiskHistory } from "@/hooks/useAssets";
 import { useListControls } from "@/hooks/useListControls";
-import { useRecomputeAssetRisk } from "@/hooks/useMutations";
+import { useAssessAsset, useRecomputeAssetRisk } from "@/hooks/useMutations";
 import { useCanWrite } from "@/hooks/use-auth";
 import { describeApiError, notifyApiError, toApiError } from "@/lib/apiErrors";
 import { notify } from "@/lib/notify";
 import type { ApiRisk, RiskBand } from "@/lib/apiTypes";
 import { LOCALE, DATE_OPTIONS } from "@/lib/format";
+import { timeAgo } from "@/lib/dates";
 
 /**
  * Risk register, backed by /api/risks.
@@ -231,6 +233,7 @@ function RiskDrawer({
   onOpenAsset: (assetId: number) => void;
 }) {
   const recompute = useRecomputeAssetRisk();
+  const history = useAssetRiskHistory(risk?.assetId ?? null);
 
   const onRecompute = async () => {
     if (!risk) return;
@@ -295,8 +298,132 @@ function RiskDrawer({
             control gap, so a chip's colour will often differ from its cell — that is the engine
             being more precise than two axes can show, not a display error.
           </p>
+
+          {canWrite && <OverrideForm key={risk.id} risk={risk} />}
+
+          <FieldGroup title="History">
+            {history.isLoading ? (
+              <p className="text-body-sm text-tertiary">Loading history…</p>
+            ) : history.isError ? (
+              <p className="text-body-sm text-feedback-error">{describeApiError(history.error).message}</p>
+            ) : !history.data?.length ? (
+              <p className="text-body-sm text-tertiary">No recomputations recorded yet.</p>
+            ) : (
+              <ul className="space-y-2">
+                {history.data.map(h => (
+                  <li key={h.id} className="rounded-lg border border-muted px-3 py-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-body-sm text-primary">{RISK_CHANGE_REASON_LABEL[h.reason]}</span>
+                      <span className="text-caption text-tertiary">{timeAgo(h.changedAt)}</span>
+                    </div>
+                    <div className="mt-1 flex items-center gap-2 text-caption text-tertiary">
+                      <span className="tabular">{formatScore(h.score)}</span>
+                      <RiskBadge band={h.band} />
+                      {h.delta !== null && (
+                        <span className={h.delta > 0 ? "text-feedback-error" : h.delta < 0 ? "text-feedback-success" : undefined}>
+                          {h.delta > 0 ? "+" : ""}{formatScore(h.delta)}
+                        </span>
+                      )}
+                      {h.changedBy && <span className="truncate">· {h.changedBy.email}</span>}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </FieldGroup>
         </div>
       )}
     </SlideOver>
+  );
+}
+
+const SCALE = [1, 2, 3, 4, 5] as const;
+
+/**
+ * Likelihood/impact are always an assessor's judgement; exposure/control gap
+ * are normally derived from recorded facts, but supplying either here pins
+ * it against that automatic recalculation — the override the API contract
+ * describes for POST /assets/:id/assessment.
+ */
+function OverrideForm({ risk }: { risk: ApiRisk }) {
+  const [open, setOpen] = useState(false);
+  const [likelihood, setLikelihood] = useState(risk.likelihood);
+  const [impact, setImpact] = useState(risk.impact);
+  const [pinExposure, setPinExposure] = useState(false);
+  const [exposure, setExposure] = useState(risk.exposure);
+  const [pinControlGap, setPinControlGap] = useState(false);
+  const [controlGap, setControlGap] = useState(risk.controlGap);
+
+  const assess = useAssessAsset();
+
+  const onSubmit = async () => {
+    try {
+      const next = await assess.mutateAsync({
+        assetId: risk.assetId,
+        likelihood,
+        impact,
+        ...(pinExposure ? { exposure } : {}),
+        ...(pinControlGap ? { controlGap } : {}),
+      });
+      notify.success(`Assessment recorded: ${formatScore(next.score)} (${next.band})`);
+      setOpen(false);
+    } catch (err) {
+      notifyApiError(err);
+    }
+  };
+
+  if (!open) {
+    return (
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="text-body-sm text-tertiary hover:text-primary hover:underline"
+      >
+        Override assessment
+      </button>
+    );
+  }
+
+  return (
+    <FieldGroup title="Override assessment">
+      <p className="text-caption text-tertiary">
+        Likelihood and impact are always your judgement. Exposure and control gap are normally
+        derived from recorded facts — pin a value here only to override that.
+      </p>
+      <div className="grid grid-cols-2 gap-3">
+        <label className="text-caption text-quaternary">
+          Likelihood
+          <Select className="mt-1 w-full" value={likelihood} onChange={e => setLikelihood(Number(e.target.value))}>
+            {SCALE.map(n => <option key={n} value={n}>{n}</option>)}
+          </Select>
+        </label>
+        <label className="text-caption text-quaternary">
+          Impact
+          <Select className="mt-1 w-full" value={impact} onChange={e => setImpact(Number(e.target.value))}>
+            {SCALE.map(n => <option key={n} value={n}>{n}</option>)}
+          </Select>
+        </label>
+        <label className="flex items-center gap-2 text-caption text-quaternary">
+          <input type="checkbox" checked={pinExposure} onChange={e => setPinExposure(e.target.checked)} />
+          Pin exposure
+        </label>
+        <Select className="w-full" value={exposure} disabled={!pinExposure} onChange={e => setExposure(Number(e.target.value))}>
+          {SCALE.map(n => <option key={n} value={n}>{n}</option>)}
+        </Select>
+        <label className="flex items-center gap-2 text-caption text-quaternary">
+          <input type="checkbox" checked={pinControlGap} onChange={e => setPinControlGap(e.target.checked)} />
+          Pin control gap
+        </label>
+        <Select className="w-full" value={controlGap} disabled={!pinControlGap} onChange={e => setControlGap(Number(e.target.value))}>
+          {SCALE.map(n => <option key={n} value={n}>{n}</option>)}
+        </Select>
+      </div>
+      <div className="flex items-center gap-2">
+        <Btn variant="outline" onClick={() => setOpen(false)}>Cancel</Btn>
+        <Btn variant="primary" onClick={() => void onSubmit()} disabled={assess.isPending}>
+          {assess.isPending ? "Saving…" : "Save assessment"}
+        </Btn>
+      </div>
+    </FieldGroup>
   );
 }

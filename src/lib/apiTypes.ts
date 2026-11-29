@@ -46,6 +46,74 @@ export type ApiRisk = {
   computedAt: string;
 };
 
+/**
+ * One row of GET /api/assets/:id/risk-history or /api/vendors/:id/risk-history
+ * — a past recomputation, with the reason the engine attributed the move to.
+ */
+export type ApiRiskHistoryEntry = {
+  id: number;
+  subjectType: "ASSET" | "VENDOR";
+  subjectId: number;
+  subjectName: string;
+  previousScore: number | null;
+  previousBand: RiskBand | null;
+  score: number;
+  band: RiskBand;
+  delta: number | null;
+  likelihood: number;
+  impact: number;
+  exposure: number;
+  controlGap: number;
+  reason: RiskChangeReason;
+  /** Null for an automatic recompute; set when an assessor's own edit triggered it. */
+  changedBy: { id: number; email: string } | null;
+  changedAt: string;
+};
+
+/**
+ * Response of POST /api/assets/:id/assessment and /api/vendors/:id/assessment
+ * — an assessor's judgement call, re-scored server-side.
+ */
+export type ApiRiskSnapshot = {
+  id: number;
+  subjectType: "ASSET" | "VENDOR";
+  subjectId: number;
+  subjectName: string;
+  assetId: number | null;
+  assetName: string | null;
+  vendorId: number | null;
+  vendorName: string | null;
+  likelihood: number;
+  impact: number;
+  exposure: number;
+  controlGap: number;
+  /** True once exposure/controlGap were supplied explicitly, pinning them against auto-derivation. */
+  exposureOverridden: boolean;
+  controlGapOverridden: boolean;
+  score: number;
+  band: RiskBand;
+  computedAt: string;
+  previous: { score: number; band: RiskBand } | null;
+  changed: boolean;
+  derivation: string | null;
+};
+
+/** Likelihood/impact are always required judgement; exposure/controlGap pin the derivation when supplied. */
+export type AssessmentInput = {
+  likelihood: number;
+  impact: number;
+  exposure?: number;
+  controlGap?: number;
+};
+
+/** Mirrors the Prisma `RiskChangeReason` enum — why a score moved. */
+export const RISK_CHANGE_REASONS = [
+  "INITIAL_ASSESSMENT", "MANUAL_ASSESSMENT", "RECOMPUTE", "IMPORTED",
+  "ASSET_CHANGED", "PHI_CHANGED", "ACCESS_CHANGED", "VENDOR_ACCESS_CHANGED",
+  "CONTROL_CHANGED", "THREAT_CHANGED",
+] as const;
+export type RiskChangeReason = (typeof RISK_CHANGE_REASONS)[number];
+
 /** The asset categories the API accepts, mirroring the Prisma AssetType enum. */
 export const ASSET_TYPES = [
   "EHR", "DATABASE", "API", "CLOUD_STORAGE", "ANALYTICS", "OTHER",

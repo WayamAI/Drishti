@@ -20,6 +20,7 @@ import { accessKey } from "@/hooks/useAccess";
 import { threatsKey } from "@/hooks/useThreats";
 import type {
   ApiAsset, ApiAssetDetail, ApiVendor, ApiRisk, ApiThreat, ApiAccessGrant,
+  ApiRiskSnapshot, AssessmentInput,
   AssetWriteInput, VendorWriteInput, ThreatStatus, AccessLevel,
 } from "@/lib/apiTypes";
 
@@ -112,6 +113,28 @@ export function useRecomputeVendorRisk() {
   const invalidate = useInvalidateRiskGraph();
   return useMutation<ApiVendor, ApiError, number>({
     mutationFn: vendorId => api.post<ApiVendor>(`/api/vendors/${vendorId}/recompute`),
+    onSuccess: invalidate,
+  });
+}
+
+/**
+ * POST /api/assets/:id/assessment — an assessor's own judgement for
+ * likelihood/impact, and the override an assessor makes by supplying
+ * exposure/controlGap explicitly instead of letting the engine derive them.
+ */
+export function useAssessAsset() {
+  const invalidate = useInvalidateRiskGraph();
+  return useMutation<ApiRiskSnapshot, ApiError, { assetId: number } & AssessmentInput>({
+    mutationFn: ({ assetId, ...input }) => api.post<ApiRiskSnapshot>(`/api/assets/${assetId}/assessment`, input),
+    onSuccess: invalidate,
+  });
+}
+
+/** POST /api/vendors/:id/assessment — same contract, vendor side. */
+export function useAssessVendor() {
+  const invalidate = useInvalidateRiskGraph();
+  return useMutation<ApiRiskSnapshot, ApiError, { vendorId: number } & AssessmentInput>({
+    mutationFn: ({ vendorId, ...input }) => api.post<ApiRiskSnapshot>(`/api/vendors/${vendorId}/assessment`, input),
     onSuccess: invalidate,
   });
 }
