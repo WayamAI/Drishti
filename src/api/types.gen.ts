@@ -50,6 +50,7 @@ export interface paths {
                                     email: string;
                                     /** @enum {string} */
                                     role: "ADMIN" | "ANALYST" | "VIEWER";
+                                    mfaEnabled: boolean;
                                 } & {
                                     [key: string]: unknown;
                                 };
@@ -132,6 +133,7 @@ export interface paths {
                                     email: string;
                                     /** @enum {string} */
                                     role: "ADMIN" | "ANALYST" | "VIEWER";
+                                    mfaEnabled: boolean;
                                 } & {
                                     [key: string]: unknown;
                                 };
@@ -347,6 +349,7 @@ export interface paths {
                                 email: string;
                                 /** @enum {string} */
                                 role: "ADMIN" | "ANALYST" | "VIEWER";
+                                mfaEnabled: boolean;
                             } & {
                                 [key: string]: unknown;
                             };
@@ -618,7 +621,14 @@ export interface paths {
                 path?: never;
                 cookie?: never;
             };
-            requestBody?: never;
+            requestBody: {
+                content: {
+                    "application/json": {
+                        currentPassword: string;
+                        newPassword: string;
+                    };
+                };
+            };
             responses: {
                 /** @description Success */
                 200: {
@@ -759,7 +769,13 @@ export interface paths {
                 path?: never;
                 cookie?: never;
             };
-            requestBody?: never;
+            requestBody: {
+                content: {
+                    "application/json": {
+                        code: string;
+                    };
+                };
+            };
             responses: {
                 /** @description Success */
                 200: {
@@ -829,7 +845,14 @@ export interface paths {
                 path?: never;
                 cookie?: never;
             };
-            requestBody?: never;
+            requestBody: {
+                content: {
+                    "application/json": {
+                        password: string;
+                        code: string;
+                    };
+                };
+            };
             responses: {
                 /** @description Success */
                 200: {
@@ -1188,7 +1211,16 @@ export interface paths {
                 path?: never;
                 cookie?: never;
             };
-            requestBody?: never;
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** Format: email */
+                        email: string;
+                        /** @enum {string} */
+                        role: "ADMIN" | "ANALYST" | "VIEWER";
+                    };
+                };
+            };
             responses: {
                 /** @description Success */
                 200: {
@@ -1408,7 +1440,14 @@ export interface paths {
                 };
                 cookie?: never;
             };
-            requestBody?: never;
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        role: "ADMIN" | "ANALYST" | "VIEWER";
+                    };
+                };
+            };
             responses: {
                 /** @description Success */
                 200: {
@@ -1773,6 +1812,7 @@ export interface paths {
                                 accessStaleAfterDays: number;
                                 assessmentCadenceDays: number;
                                 mfaRequired: boolean;
+                                policyLibraryUrl: string | null;
                             };
                         };
                     };
@@ -1826,6 +1866,7 @@ export interface paths {
                         accessStaleAfterDays?: number;
                         assessmentCadenceDays?: number;
                         mfaRequired?: boolean;
+                        policyLibraryUrl: unknown;
                     };
                 };
             };
@@ -1841,6 +1882,7 @@ export interface paths {
                                 accessStaleAfterDays: number;
                                 assessmentCadenceDays: number;
                                 mfaRequired: boolean;
+                                policyLibraryUrl: string | null;
                             };
                         };
                     };
@@ -6908,6 +6950,7 @@ export interface paths {
                                 status: "DRAFT" | "ACTIVE" | "UNDER_REVIEW" | "ARCHIVED";
                                 owner: string | null;
                                 evidenceRef: string | null;
+                                documentUrl: string | null;
                                 reviewDueAt: string | null;
                                 reviewOverdue: boolean;
                                 controlCount: number;
@@ -6971,6 +7014,7 @@ export interface paths {
                         status?: "DRAFT" | "ACTIVE" | "UNDER_REVIEW" | "ARCHIVED";
                         owner?: string | null;
                         evidenceRef?: string | null;
+                        documentUrl: unknown;
                         reviewDueAt?: unknown | null;
                     };
                 };
@@ -6992,6 +7036,7 @@ export interface paths {
                                 status: "DRAFT" | "ACTIVE" | "UNDER_REVIEW" | "ARCHIVED";
                                 owner: string | null;
                                 evidenceRef: string | null;
+                                documentUrl: string | null;
                                 reviewDueAt: string | null;
                                 createdAt: string;
                                 updatedAt: string;
@@ -7070,6 +7115,7 @@ export interface paths {
                                 status: "DRAFT" | "ACTIVE" | "UNDER_REVIEW" | "ARCHIVED";
                                 owner: string | null;
                                 evidenceRef: string | null;
+                                documentUrl: string | null;
                                 reviewDueAt: string | null;
                                 reviewOverdue: boolean;
                                 createdAt: string;
@@ -7136,6 +7182,7 @@ export interface paths {
                         status?: "DRAFT" | "ACTIVE" | "UNDER_REVIEW" | "ARCHIVED";
                         owner?: string | null;
                         evidenceRef?: string | null;
+                        documentUrl?: unknown;
                         reviewDueAt?: unknown | null;
                     };
                 };
@@ -7157,6 +7204,7 @@ export interface paths {
                                 status: "DRAFT" | "ACTIVE" | "UNDER_REVIEW" | "ARCHIVED";
                                 owner: string | null;
                                 evidenceRef: string | null;
+                                documentUrl: string | null;
                                 reviewDueAt: string | null;
                                 createdAt: string;
                                 updatedAt: string;
@@ -7234,6 +7282,7 @@ export interface paths {
                                 status: "DRAFT" | "ACTIVE" | "UNDER_REVIEW" | "ARCHIVED";
                                 owner: string | null;
                                 evidenceRef: string | null;
+                                documentUrl: string | null;
                                 reviewDueAt: string | null;
                                 createdAt: string;
                                 updatedAt: string;
@@ -8899,7 +8948,13 @@ export interface paths {
                 path?: never;
                 cookie?: never;
             };
-            requestBody?: never;
+            requestBody: {
+                content: {
+                    "application/json": {
+                        name: string;
+                    };
+                };
+            };
             responses: {
                 /** @description Success */
                 200: {

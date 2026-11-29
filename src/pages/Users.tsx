@@ -153,6 +153,7 @@ export default function Users() {
       <Card className="p-4">
         <DataTable
           label="Identities"
+          csvExport={{ path: "/api/identities", params: controls.params }}
           query={listAsQuery(identities)}
           server={{
             meta: identities.meta,

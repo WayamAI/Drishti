@@ -56,7 +56,7 @@ export default function Login() {
     const result = await login(email, password, mfaRequired ? mfaCode : undefined);
     setSubmitting(false);
     if (!result.ok) {
-      setMfaRequired(Boolean(result.mfaRequired));
+      setMfaRequired("mfaRequired" in result && Boolean(result.mfaRequired));
       setError("error" in result ? result.error : "Sign in failed");
       return;
     }
