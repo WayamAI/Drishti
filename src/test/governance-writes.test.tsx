@@ -11,6 +11,11 @@ import type {
   ApiControl, ApiControlDetail, ApiPolicy, ApiPolicyDetail,
 } from "@/lib/apiTypes";
 
+vi.mock("@/lib/notify", () => ({
+  notify: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() },
+}));
+import { notify } from "@/lib/notify";
+
 /**
  * Controls and Policies were read-only views of a collection the UI gave no
  * way to fill, while the API had create, patch and archive for both. These
@@ -20,6 +25,10 @@ import type {
 
 let role = "ADMIN";
 const calls: Array<{ url: string; method: string; body: unknown }> = [];
+let policyDocumentUrl: string | null = null;
+let policyEvidenceRef = "wiki/privacy/access";
+let policyLibraryUrl: string | null = null;
+let controlPatchStatus = 200;
 
 const control = (over: Partial<ApiControl> = {}): ApiControl => ({
   id: 1, name: "Encryption at rest", description: "AES-256 on PHI stores.",
@@ -31,7 +40,8 @@ const control = (over: Partial<ApiControl> = {}): ApiControl => ({
 
 const policy = (over: Partial<ApiPolicy> = {}): ApiPolicy => ({
   id: 1, name: "PHI Access Control Policy", description: "Least privilege, reviewed quarterly.",
-  status: "DRAFT", owner: "Privacy Office", evidenceRef: "wiki/privacy/access",
+  status: "DRAFT", owner: "Privacy Office", evidenceRef: policyEvidenceRef,
+  documentUrl: policyDocumentUrl,
   reviewDueAt: null, reviewOverdue: false, archivedAt: null,
   createdAt: "2026-09-01T00:00:00.000Z", controlCount: 2, ...over,
 });
@@ -57,7 +67,8 @@ const controlDetail = (over: Partial<ApiControlDetail> = {}): ApiControlDetail =
 
 const policyDetail = (over: Partial<ApiPolicyDetail> = {}): ApiPolicyDetail => ({
   id: 1, name: "PHI Access Control Policy", description: "Least privilege, reviewed quarterly.",
-  status: "DRAFT", owner: "Privacy Office", evidenceRef: "wiki/privacy/access",
+  status: "DRAFT", owner: "Privacy Office", evidenceRef: policyEvidenceRef,
+  documentUrl: policyDocumentUrl,
   reviewDueAt: null, reviewOverdue: false, createdAt: "2026-09-01T00:00:00.000Z",
   updatedAt: "2026-09-01T00:00:00.000Z", archivedAt: null,
   controls: [{ id: 1, name: "Encryption at rest", category: "ENCRYPTION", status: "PARTIAL", effectiveness: "PARTIALLY_EFFECTIVE" }],
@@ -73,6 +84,10 @@ const paged = (rows: unknown[]) =>
 beforeEach(() => {
   role = "ADMIN";
   calls.length = 0;
+  controlPatchStatus = 200;
+  policyDocumentUrl = null;
+  policyEvidenceRef = "wiki/privacy/access";
+  policyLibraryUrl = null;
   vi.stubEnv("VITE_API_BASE_URL", "http://api.test");
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
@@ -84,7 +99,15 @@ beforeEach(() => {
       return json({ data: { token: "tok", expiresIn: 3600, user: { id: 1, email: "a@drishti.ai", role, organizationId: 1 } } });
     }
     if (url.includes("/api/auth/refresh")) return json({ error: { message: "no session" } }, 401);
+    if (url.includes("/api/organization/settings")) {
+      return json({ data: {
+        accessStaleAfterDays: 90, assessmentCadenceDays: 180, mfaRequired: false, policyLibraryUrl,
+      } });
+    }
     if (url.match(/\/api\/controls\/\d+$/)) {
+      if (method === "PATCH" && controlPatchStatus !== 200) {
+        return json({ error: { code: "FORBIDDEN", message: "Analysts cannot change this control field.", requestId: "control-denied-123" } }, controlPatchStatus);
+      }
       return json({ data: controlDetail(method === "PATCH" ? body as Partial<ApiControlDetail> : {}) });
     }
     if (url.includes("/api/controls")) {
@@ -166,6 +189,22 @@ describe("Controls — writes", () => {
     expect((patch.body as { status: string }).status).toBe("IMPLEMENTED");
   });
 
+  it("shows the backend's 403 message and request ID when an analyst assessment is refused", async () => {
+    role = "ANALYST";
+    controlPatchStatus = 403;
+    render(wrap(<Controls />));
+    fireEvent.click(await screen.findByText("Encryption at rest"));
+
+    const select = await screen.findByDisplayValue("Partial");
+    fireEvent.change(select, { target: { value: "IMPLEMENTED" } });
+    fireEvent.click(screen.getByRole("button", { name: /record assessment/i }));
+
+    await waitFor(() => expect(notify.error).toHaveBeenCalled());
+    const message = vi.mocked(notify.error).mock.calls.at(-1)?.[0] ?? "";
+    expect(message).toContain("Analysts cannot change this control field.");
+    expect(message).toContain("Ref: control-denied-123");
+  });
+
   it("keeps Record assessment inert until something actually changes", async () => {
     render(wrap(<Controls />));
     fireEvent.click(await screen.findByText("Encryption at rest"));
@@ -212,6 +251,52 @@ describe("Policies — writes", () => {
     // Unvalidated customer input must not become a live anchor in a
     // compliance tool.
     expect(ref.closest("a")).toBeNull();
+  });
+
+  it("opens allow-listed document, evidence and library URLs safely", async () => {
+    policyDocumentUrl = "https://docs.google.com/document/d/abc/edit";
+    policyEvidenceRef = "https://drive.google.com/drive/folders/abc";
+    policyLibraryUrl = "https://drive.google.com/drive/folders/library";
+    render(wrap(<Policies />));
+
+    const library = await screen.findByRole("link", { name: "Policy library" });
+    expect(library).toHaveAttribute("href", policyLibraryUrl);
+    expect(library).toHaveAttribute("target", "_blank");
+    expect(library).toHaveAttribute("rel", "noopener noreferrer");
+
+    fireEvent.click(await screen.findByText("PHI Access Control Policy"));
+    const document = await screen.findByRole("link", { name: "Open document" });
+    expect(document).toHaveAttribute("href", policyDocumentUrl);
+    expect(document).toHaveAttribute("target", "_blank");
+    expect(document).toHaveAttribute("rel", "noopener noreferrer");
+    const evidence = screen.getByRole("link", { name: policyEvidenceRef });
+    expect(evidence).toHaveAttribute("rel", "noopener noreferrer");
+  });
+
+  it("keeps non-Google document and evidence URLs as plain text", async () => {
+    policyDocumentUrl = "https://docs.google.com.evil.com/document/d/abc";
+    policyEvidenceRef = "https://attacker.example/evidence";
+    policyLibraryUrl = "https://docs.google.com.evil.com/library";
+    render(wrap(<Policies />));
+    fireEvent.click(await screen.findByText("PHI Access Control Policy"));
+
+    expect(await screen.findByText(policyDocumentUrl)).toBeInTheDocument();
+    expect(screen.getByText(policyDocumentUrl).closest("a")).toBeNull();
+    expect(screen.getByText(policyEvidenceRef).closest("a")).toBeNull();
+    expect(screen.queryByRole("link", { name: "Open document" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Policy library" })).toBeNull();
+  });
+
+  it("rejects an unsafe document URL before sending a policy create request", async () => {
+    render(wrap(<Policies />));
+    fireEvent.click(await screen.findByRole("button", { name: /new policy/i }));
+    fireEvent.change(screen.getByPlaceholderText("PHI Access Control Policy"), { target: { value: "Test policy" } });
+    fireEvent.change(screen.getByPlaceholderText("Access to systems holding PHI is granted least-privilege and reviewed quarterly."), { target: { value: "Test description" } });
+    fireEvent.change(screen.getByLabelText("Document URL"), { target: { value: "https://docs.google.com.evil.com/document/d/abc" } });
+    fireEvent.click(screen.getByRole("button", { name: /record policy/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/only google docs or drive links/i);
+    expect(calls.some(call => call.method === "POST" && call.url.endsWith("/api/policies"))).toBe(false);
   });
 });
 

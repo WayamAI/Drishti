@@ -21,10 +21,21 @@ export function describeApiError(error: ApiError | null): { title: string; messa
       message: "The API is not responding. It may be starting up, or the connection dropped.",
     };
   }
-  if (error.isAuthError) {
+  if (error.status === 401) {
     return {
       title: "Session expired",
       message: "Your session is no longer valid. Sign in again to continue.",
+    };
+  }
+  if (error.status === 403) {
+    const body = error.body;
+    const message =
+      body && typeof body === "object" && "error" in body
+        ? (body as { error?: { message?: unknown } }).error?.message
+        : undefined;
+    return {
+      title: "Permission denied",
+      message: typeof message === "string" ? message : error.message,
     };
   }
   if (error.status >= 500) {

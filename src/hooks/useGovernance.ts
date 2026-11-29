@@ -15,7 +15,8 @@ import { api, type ApiError } from "@/lib/apiClient";
 import type {
   ApiControl, ApiControlDetail, ApiPolicy, ApiPolicyDetail,
   ApiRemediation, ApiRemediationDetail,
-  ApiRemediationSummary, ApiAuditEntry, ApiIdentity, ApiOrganization,
+  ApiRemediationSummary, ApiAuditEntry, ApiAuditIntegrity, ApiIdentity, ApiOrganization,
+  ApiOrganizationSettings,
   ApiSearchResponse, ControlStatus, ControlCategory, ControlEffectiveness, PolicyStatus,
   RemediationStatus, RemediationSeverity,
 } from "@/lib/apiTypes";
@@ -26,6 +27,7 @@ export const remediationsKey = ["remediations"] as const;
 export const auditKey = ["audit"] as const;
 export const identitiesKey = ["identities"] as const;
 export const organizationKey = ["organization"] as const;
+export const organizationSettingsKey = ["organization", "settings"] as const;
 
 /* ---------------------------------------------------------------- controls */
 
@@ -132,6 +134,7 @@ export type PolicyWriteInput = {
   status?: PolicyStatus;
   owner?: string | null;
   evidenceRef?: string | null;
+  documentUrl?: string | null;
   reviewDueAt?: string | null;
 };
 
@@ -265,6 +268,15 @@ export function useAudit(params: AuditListParams = {}, options?: ApiQueryOptions
   return useApiList<ApiAuditEntry>(auditKey, "/api/audit", params, options);
 }
 
+export function useAuditIntegrity(options?: ApiQueryOptions): ApiQueryResult<ApiAuditIntegrity> {
+  return useApiQuery<ApiAuditIntegrity>(
+    ["audit", "integrity"] as const,
+    "/api/audit/verify",
+    undefined,
+    { ...options, pollIntervalMs: options?.pollIntervalMs ?? 0 },
+  );
+}
+
 /* -------------------------------------------------------------- identities */
 
 export type IdentityListParams = {
@@ -280,6 +292,15 @@ export function useIdentities(params: IdentityListParams = {}, options?: ApiQuer
 
 export function useOrganization(options?: ApiQueryOptions): ApiQueryResult<ApiOrganization> {
   return useApiQuery<ApiOrganization>(organizationKey, "/api/organization", undefined, options);
+}
+
+export function useOrganizationSettings(options?: ApiQueryOptions): ApiQueryResult<ApiOrganizationSettings> {
+  return useApiQuery<ApiOrganizationSettings>(
+    organizationSettingsKey,
+    "/api/organization/settings",
+    undefined,
+    options,
+  );
 }
 
 /* ------------------------------------------------------------------ search */

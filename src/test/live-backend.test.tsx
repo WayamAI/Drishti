@@ -553,3 +553,30 @@ describe("live backend: operations", () => {
     expect(await screen.findByRole("option", { name: "admin@wayam.ai" })).toBeInTheDocument();
   }, 30_000);
 });
+
+describe("live backend: governance exports", () => {
+  live("F8 · Policy, audit integrity, CSV and risk report endpoints are reachable", async () => {
+    const settings = await api.get<{ policyLibraryUrl: string | null }>("/api/organization/settings");
+    expect("policyLibraryUrl" in settings).toBe(true);
+
+    const policies = await api.list<{ id: number; documentUrl: string | null }>("/api/policies");
+    expect(policies.items.length).toBeGreaterThan(0);
+    expect(policies.items[0]).toHaveProperty("documentUrl");
+
+    const integrity = await api.get<{ intact: boolean; checked: number; firstBrokenId: number | null }>("/api/audit/verify");
+    expect(typeof integrity.intact).toBe("boolean");
+    console.info(`[live] Audit chain integrity: ${integrity.intact ? "intact" : "failed"} (${integrity.checked} checked)`);
+
+    const [auditCsv, riskPdf, riskCsv] = await Promise.all([
+      api.download("/api/audit?format=csv"),
+      api.download("/api/reports/risk-assessment.pdf"),
+      api.download("/api/reports/risk-assessment.csv"),
+    ]);
+    expect(auditCsv.filename).toBe("audit-log.csv");
+    expect(riskPdf.filename).toBe("risk-assessment.pdf");
+    expect(riskCsv.filename).toBe("risk-assessment.csv");
+    expect(auditCsv.blob.size).toBeGreaterThan(0);
+    expect(riskPdf.blob.size).toBeGreaterThan(0);
+    expect(riskCsv.blob.size).toBeGreaterThan(0);
+  }, 30_000);
+});

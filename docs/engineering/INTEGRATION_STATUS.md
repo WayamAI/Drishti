@@ -100,3 +100,23 @@ Most of this block was already built and already real: Dashboard's headline figu
 - Open `/threats`, inspect an actionable threat, confirm only its offered status transitions appear, and open Raise remediation; verify owner and due date are available, then cancel without saving.
 - Open `/access`, select a flagged grant and inspect its flags plus Mark reviewed, Reduce level and Revoke controls. Do not submit changes to demo access records unless you intend to change the seeded data.
 - Open `/remediation` and verify owner/due fields and separate Resolved / Risk accepted counts and statuses.
+
+## Block 5 — Governance: PASS WITH BACKEND ISSUE
+
+| Feature | Status | Notes |
+|---|---|---|
+| Controls server refusals | PASS | 403 responses now remain permission errors (not mislabeled as expired sessions); the analyst sees the backend message and request ID. Regression test covers the refusal path. |
+| Policy document/evidence links | PASS | `documentUrl` and `evidenceRef` become links only for HTTPS exact-host `docs.google.com` / `drive.google.com` URLs with no userinfo or port; all links use `target="_blank" rel="noopener noreferrer"`. Invalid URLs remain plain text; create validates `documentUrl` before POST. |
+| Policy library | PASS | Reads `policyLibraryUrl` from `/api/organization/settings`; live read returned 200 for admin, analyst and viewer. Settings errors are visible and invalid URLs never become links. |
+| Audit filters and CSV | PASS | Action/entity/actor/date filters are sent to `GET /api/audit`; CSV export sends the active filters through `api.download()` with Bearer auth. |
+| Audit integrity indicator | FAIL (backend data) | UI reflects `GET /api/audit/verify`. Live API returned `intact: false`, `firstBrokenId: 2` (125 checked on the latest probe). Backend request is logged in `BACKEND_REQUESTS.md`; frontend does not hide or alter the finding. |
+| Reports PDF/CSV | PASS | `/reports` downloads `/api/reports/risk-assessment.pdf` and `.csv` through the authenticated API client; live endpoint checks returned 200 with non-empty files. |
+| Authenticated download refresh | PASS | Binary download retries once after a 401 with the refreshed Bearer token; covered by a focused test. |
+| Focused Governance tests | PASS | 57/57 across policy URL validation, policy/control flows, audit/report screens, and auth/download refresh. |
+| Full frontend gates | PASS | `npm run lint`, `npm run build`, and `npm test` (332/332 across 25 files). |
+
+**Test now in Chrome:**
+- Open `/controls` as an analyst; verify an API permission refusal shows its message and request ID rather than “session ended.”
+- Open `/policies`; confirm a Google Docs/Drive document opens in a new tab, unsafe URLs stay plain text, and the Policy library link is present for all roles.
+- Open `/audit`; apply action/entity/date filters, export the filtered CSV, and check the integrity badge. It currently reports a backend chain failure at event 2.
+- Open `/reports`; download both PDF and CSV and confirm each file opens.

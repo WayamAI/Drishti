@@ -564,6 +564,7 @@ export type ApiPolicy = {
   owner: string | null;
   /** Customer-supplied pointer; its contents are never inspected. */
   evidenceRef: string | null;
+  documentUrl: string | null;
   reviewDueAt: string | null;
   reviewOverdue: boolean;
   archivedAt: string | null;
@@ -579,6 +580,7 @@ export type ApiPolicyDetail = {
   status: PolicyStatus;
   owner: string | null;
   evidenceRef: string | null;
+  documentUrl: string | null;
   reviewDueAt: string | null;
   reviewOverdue: boolean;
   createdAt: string;
@@ -672,6 +674,13 @@ export type ApiAuditEntry = {
   createdAt: string;
 };
 
+/** GET /api/audit/verify — integrity of the append-only audit chain. */
+export type ApiAuditIntegrity = {
+  intact: boolean;
+  checked: number;
+  firstBrokenId: number | null;
+};
+
 export type ApiIdentity = {
   id: number;
   displayName: string;
@@ -693,6 +702,14 @@ export type ApiOrganization = {
   createdAt: string;
   counts: Record<string, number>;
   yourRole: string;
+};
+
+/** GET /api/organization/settings. */
+export type ApiOrganizationSettings = {
+  accessStaleAfterDays: number;
+  assessmentCadenceDays: number;
+  mfaRequired: boolean;
+  policyLibraryUrl: string | null;
 };
 
 /** GET /api/search — server-side, across every entity. */

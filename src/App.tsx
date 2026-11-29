@@ -35,6 +35,7 @@ const Remediation = lazy(() => import("@/pages/Remediation"));
 const Controls = lazy(() => import("@/pages/Controls"));
 const Policies = lazy(() => import("@/pages/Policies"));
 const AuditTrail = lazy(() => import("@/pages/Audit"));
+const Reports = lazy(() => import("@/pages/Reports"));
 const Users = lazy(() => import("@/pages/Users"));
 const Settings = lazy(() => import("@/pages/Settings"));
 const NotFound = lazy(() => import("@/pages/NotFound"));
@@ -75,6 +76,7 @@ const App = () => (
                       <Route path="/remediation" element={<Remediation />} />
                       <Route path="/controls" element={<Controls />} />
                       <Route path="/policies" element={<Policies />} />
+                      <Route path="/reports" element={<Reports />} />
                       <Route path="/users" element={<Users />} />
                       <Route path="/settings" element={<Settings />} />
                       {/* Audit is ADMIN-only server-side; gate it here too so

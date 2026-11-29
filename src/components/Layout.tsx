@@ -57,6 +57,7 @@ const NAV: NavGroup[] = [
     items: [
       { to: "/controls", label: "Controls", domainIcon: "control" },
       { to: "/policies", label: "Policies", domainIcon: "audit" },
+      { to: "/reports", label: "Reports", domainIcon: "risk" },
       // The audit trail is ADMIN-only server-side; mirror that here so we
       // never offer a door the API will close.
       { to: "/audit", label: "Audit Trail", domainIcon: "audit", requireRole: ["ADMIN"] },
@@ -85,6 +86,7 @@ const PAGE_TITLES: Record<string, string> = {
   "/remediation": "Remediation",
   "/controls": "Controls",
   "/policies": "Policies",
+  "/reports": "Reports",
   "/audit": "Audit Trail",
   "/users": "Identities & Members",
   "/settings": "Settings",

@@ -344,6 +344,10 @@ export async function apiUpload<T>(path: string, file: File, field = "file"): Pr
  * behaviour while still sending the Authorization header.
  */
 export async function apiDownload(path: string): Promise<{ blob: Blob; filename: string | null }> {
+  return downloadAttempt(path, false);
+}
+
+async function downloadAttempt(path: string, isRetry: boolean): Promise<{ blob: Blob; filename: string | null }> {
   const url = `${getApiBaseUrl()}${path.startsWith("/") ? path : `/${path}`}`;
   const headers = await authHeaders();
 
@@ -354,9 +358,21 @@ export async function apiDownload(path: string): Promise<{ blob: Blob; filename:
     throw asNetworkError(cause, url);
   }
 
+  if (res.status === 401 && !isRetry && !isAuthPath(path)) {
+    const token = await attemptRefresh();
+    if (token) return downloadAttempt(path, true);
+  }
+
   if (!res.ok) {
     const parsed = await parseBody(res);
-    throw new ApiError(`${res.status} ${res.statusText}`.trim(), res.status, url, parsed);
+    const detail =
+      parsed && typeof parsed === "object" && "error" in parsed
+        ? String((parsed as { error?: { message?: unknown } }).error?.message ?? res.statusText)
+        : res.statusText;
+    throw new ApiError(
+      `${res.status} ${detail}`.trim(), res.status, url, parsed,
+      parseRetryAfter(res.headers.get("Retry-After")),
+    );
   }
 
   const disposition = res.headers.get("content-disposition") ?? "";
