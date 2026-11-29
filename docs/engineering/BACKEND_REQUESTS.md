@@ -4,9 +4,11 @@ Log of anything found during frontend integration that needs a backend change. T
 
 ## Open
 
-- **OpenAPI request bodies are missing for account/admin writes.** The current `openapi.json` has no `requestBody` schemas for `POST /api/members/invites`, `PATCH /api/members/{userId}/role`, `POST /api/api-keys`, `POST /api/auth/change-password`, or the MFA confirm/disable routes. The frontend is matching the backend route Zod schemas for now; please publish these request shapes so OpenAPI remains the integration source of truth.
+None currently.
 
 ## Resolved
+
+- **OpenAPI request bodies are now published for account/admin writes (B4).** `POST /api/members/invites`, `PATCH /api/members/{userId}/role`, `POST /api/api-keys`, `POST /api/auth/change-password`, and the MFA confirm/disable routes all now carry a `requestBody` schema in `openapi.json`. `/api/auth/mfa/enroll` correctly has none — it takes no body, reading only the authenticated session.
 
 - **Policy `documentUrl` / organization `policyLibraryUrl` are available.** The current backend `openapi.json` and live responses include both nullable fields. `/api/organization/settings` returned HTTP 200 for admin, analyst and viewer; frontend now validates exact Google Docs/Drive hosts before rendering links and safely renders other values as text.
 - **Current-user MFA state is now exposed (B4).** Live `POST /api/auth/login` and `GET /api/auth/me` both include `mfaEnabled` for every role (confirmed for `admin@wayam.ai` and `analyst@wayam.ai` on 2026-11-29). My Account reads it directly from `useCurrentAccount()`; non-admins now see a true Enabled/Not enabled badge instead of "Unavailable".

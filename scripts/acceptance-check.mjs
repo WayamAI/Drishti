@@ -6,9 +6,10 @@
  * export it touches and checks the file it got back, and writes
  * docs/engineering/ACCEPTANCE_REPORT.md with one pass/fail row per step.
  *
- * Usage:
- *   ACCEPTANCE_EMAIL=admin@wayam.ai ACCEPTANCE_PASSWORD=... \
- *     node scripts/acceptance-check.mjs
+ * Usage (credentials come from the environment only — never a CLI arg,
+ * never hardcoded, never logged):
+ *   ACCEPTANCE_EMAIL=... ACCEPTANCE_PASSWORD=... node scripts/acceptance-check.mjs
+ * or: npm run acceptance   (reads the same two vars from your shell/.env)
  */
 import { chromium } from "playwright-core";
 import { mkdirSync, writeFileSync, readFileSync, statSync } from "node:fs";
@@ -18,13 +19,17 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
 const BASE_URL = process.env.ACCEPTANCE_BASE_URL ?? "http://localhost:8080";
-const EMAIL = process.env.ACCEPTANCE_EMAIL ?? "admin@wayam.ai";
+const EMAIL = process.env.ACCEPTANCE_EMAIL;
 const PASSWORD = process.env.ACCEPTANCE_PASSWORD;
 const TEST_XLSX = process.env.ACCEPTANCE_TEST_XLSX
   ?? "/private/tmp/claude-501/-Users-arkabera-Desktop-Wayam-AI-dristi-V2/a989458b-c4a6-4a92-9b16-808fdd02be67/scratchpad/test-data-assets.xlsx";
 
-if (!PASSWORD) {
-  console.error("ACCEPTANCE_PASSWORD is required");
+if (!EMAIL || !PASSWORD) {
+  console.error(
+    "ACCEPTANCE_EMAIL and ACCEPTANCE_PASSWORD must both be set in the environment "
+    + "(never pass credentials as a command-line argument). Example:\n"
+    + "  ACCEPTANCE_EMAIL=admin@wayam.ai ACCEPTANCE_PASSWORD=... npm run acceptance",
+  );
   process.exit(1);
 }
 
