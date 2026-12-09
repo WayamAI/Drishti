@@ -12,7 +12,9 @@
  * or: npm run acceptance   (reads the same two vars from your shell/.env)
  */
 import { chromium } from "playwright-core";
-import { mkdirSync, writeFileSync, readFileSync, statSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, statSync, cpSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -22,7 +24,33 @@ const BASE_URL = process.env.ACCEPTANCE_BASE_URL ?? "http://localhost:8080";
 const EMAIL = process.env.ACCEPTANCE_EMAIL;
 const PASSWORD = process.env.ACCEPTANCE_PASSWORD;
 const TEST_XLSX = process.env.ACCEPTANCE_TEST_XLSX
-  ?? "/private/tmp/claude-501/-Users-arkabera-Desktop-Wayam-AI-dristi-V2/a989458b-c4a6-4a92-9b16-808fdd02be67/scratchpad/test-data-assets.xlsx";
+  ?? "/Users/arkabera/Desktop/Wayam AI/Drishti _Final/MedGuard_Shield_Backend/test-data/import/Drishti_Import_Test_Data.import-ready.xlsx";
+
+/**
+ * The combined workbook has 10 sheets that reference each other (e.g. threats
+ * reference assets), so validating it whole fails sheets that depend on rows
+ * the single-entity Data Import screen never sees. Each entity is checked in
+ * isolation, so we copy the workbook and rewrite xl/workbook.xml to list only
+ * the one target sheet -- the rest of the zip (styles, strings, worksheet
+ * parts) is left untouched, it's just no longer referenced.
+ */
+function extractSingleSheetXlsx(sourcePath, sheetName) {
+  const tmpDir = mkdtempSync(path.join(os.tmpdir(), "drishti-xlsx-"));
+  const outPath = path.join(tmpDir, `${sheetName}.xlsx`);
+  cpSync(sourcePath, outPath);
+
+  const workbookXml = execFileSync("unzip", ["-p", outPath, "xl/workbook.xml"]).toString("utf8");
+  const sheetTag = workbookXml.match(new RegExp(`<sheet [^>]*name="${sheetName}"[^>]*/>`));
+  if (!sheetTag) throw new Error(`Sheet "${sheetName}" not found in ${sourcePath}`);
+
+  const editDir = path.join(tmpDir, "edit");
+  execFileSync("unzip", ["-o", "-q", outPath, "xl/workbook.xml", "-d", editDir]);
+  const newWorkbookXml = workbookXml.replace(/<sheets>[\s\S]*?<\/sheets>/, `<sheets>${sheetTag[0]}</sheets>`);
+  writeFileSync(path.join(editDir, "xl/workbook.xml"), newWorkbookXml);
+  execFileSync("zip", ["-q", outPath, "xl/workbook.xml"], { cwd: editDir });
+
+  return { path: outPath, cleanup: () => rmSync(tmpDir, { recursive: true, force: true }) };
+}
 
 if (!EMAIL || !PASSWORD) {
   console.error(
@@ -170,16 +198,46 @@ function magicBytes(buf) {
     if (!intact || !okCsv) r.status = "FAIL";
   });
 
-  await step("Data Import — validate-only, test-data xlsx", async (r) => {
-    await page.goto(`${BASE_URL}/import`, { waitUntil: "networkidle" });
-    await page.getByLabel("CSV or Excel file").setInputFiles(TEST_XLSX);
-    await page.waitForSelector("text=/valid|error|row/i", { timeout: 15000 }).catch(() => {});
-    await page.waitForTimeout(1500);
-    await shoot(page, r, "data-import-validate");
-    const confirmVisible = await page.getByRole("button", { name: /^Import$|^Confirm/ }).isVisible().catch(() => false);
-    const bodyText = await page.textContent("body");
-    const looksValidated = /row/i.test(bodyText ?? "");
-    r.notes = `Validate-only dry run rendered a report (${looksValidated ? "rows shown" : "no row detail found"}); commit button ${confirmVisible ? "present but NOT clicked" : "not offered"} — nothing written.`;
+  await step("Data Import — validate-only, 01_Assets (expect 15 rows ready)", async (r) => {
+    const sheet = extractSingleSheetXlsx(TEST_XLSX, "01_Assets");
+    try {
+      await page.goto(`${BASE_URL}/import`, { waitUntil: "networkidle" });
+      await page.getByLabel("CSV or Excel file").setInputFiles(sheet.path);
+      await page.waitForSelector("text=/ready to import|problem/i", { timeout: 15000 }).catch(() => {});
+      await page.waitForTimeout(1000);
+      await shoot(page, r, "data-import-assets-valid");
+      const readyText = await page.locator('[role="status"]').filter({ hasText: /ready to import/i }).innerText().catch(() => "");
+      const confirmVisible = await page.getByRole("button", { name: /^Import$|^Confirm/ }).isVisible().catch(() => false);
+      r.notes = `"${readyText.trim()}"; commit button ${confirmVisible ? "present but NOT clicked" : "not offered"} — nothing written.`;
+      if (!/^15 rows ready to import/.test(readyText.trim())) {
+        r.status = "FAIL";
+        r.notes += " Expected exactly 15 rows ready.";
+      }
+    } finally {
+      sheet.cleanup();
+    }
+  });
+
+  await step("Data Import — validate-only, 99_Broken_Assets (expect 8 row errors)", async (r) => {
+    const sheet = extractSingleSheetXlsx(TEST_XLSX, "99_Broken_Assets");
+    try {
+      await page.goto(`${BASE_URL}/import`, { waitUntil: "networkidle" });
+      await page.getByLabel("CSV or Excel file").setInputFiles(sheet.path);
+      await page.waitForSelector("text=/ready to import|problem/i", { timeout: 15000 }).catch(() => {});
+      await page.waitForTimeout(1000);
+      await shoot(page, r, "data-import-assets-broken");
+      const alertText = await page.locator('[role="alert"]').filter({ hasText: /Nothing was imported/i }).innerText().catch(() => "");
+      const problemsMatch = alertText.match(/(\d+)\s+problems?\s+found/i);
+      const nothingImported = /Nothing was imported/i.test(alertText);
+      const confirmVisible = await page.getByRole("button", { name: /^Import$|^Confirm/ }).isVisible().catch(() => false);
+      r.notes = `"${alertText.trim()}"; commit button ${confirmVisible ? "present but NOT clicked" : "not offered"}.`;
+      if (problemsMatch?.[1] !== "8" || !nothingImported) {
+        r.status = "FAIL";
+        r.notes += " Expected exactly 8 row errors and the Nothing-was-imported message.";
+      }
+    } finally {
+      sheet.cleanup();
+    }
   });
 
   await step("Reports — PDF download", async (r) => {

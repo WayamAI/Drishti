@@ -3,6 +3,7 @@ import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { AppIcon } from "@/components/AppIcon";
 import { useAuth } from "@/hooks/use-auth";
 import { hadSession } from "@/lib/sessionBreadcrumb";
+import { sanitizeRedirectPath } from "@/lib/safeRedirect";
 import { useTheme } from "@/hooks/use-theme";
 import drishtiLogoLight from "@/assets/brand/drishti-logo-light.svg";
 import drishtiLogoDark from "@/assets/brand/drishti-logo-dark.svg";
@@ -44,7 +45,7 @@ export default function Login() {
   const sessionEnded = hadOne && !isRecovering;
 
   if (!isInitializing && isAuthenticated) {
-    const from = (location.state as { from?: string } | null)?.from ?? "/";
+    const from = sanitizeRedirectPath((location.state as { from?: string } | null)?.from);
     return <Navigate to={from} replace />;
   }
 
