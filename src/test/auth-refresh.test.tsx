@@ -390,3 +390,36 @@ describe("parseRetryAfter", () => {
     expect(parseRetryAfter("soon")).toBeNull();
   });
 });
+
+describe("authenticated downloads", () => {
+  it("refreshes once after 401 and retries with the new Bearer token", async () => {
+    let token = "expired-token";
+    let refreshAttempts = 0;
+    const seenAuthorization: Array<string | null> = [];
+    setAuthTokenGetter(() => token);
+    setAuthRefreshHandler(async () => {
+      refreshAttempts += 1;
+      token = "fresh-token";
+      return token;
+    });
+    vi.stubGlobal("fetch", vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const authorization = new Headers(init?.headers).get("authorization");
+      seenAuthorization.push(authorization);
+      if (authorization === "Bearer expired-token") return json({ error: { message: "expired" } }, 401);
+      return new Response("report", {
+        status: 200,
+        headers: {
+          "content-type": "text/csv",
+          "content-disposition": "attachment; filename=\"risk-assessment.csv\"",
+        },
+      });
+    }));
+
+    const file = await api.download("/api/reports/risk-assessment.csv");
+
+    expect(refreshAttempts).toBe(1);
+    expect(seenAuthorization).toEqual(["Bearer expired-token", "Bearer fresh-token"]);
+    expect(file.filename).toBe("risk-assessment.csv");
+    expect(file.blob.size).toBe(6);
+  });
+});

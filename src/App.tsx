@@ -6,6 +6,9 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import Layout from "@/components/Layout";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import Login from "@/pages/Login";
+import ForgotPassword from "@/pages/ForgotPassword";
+import ResetPassword from "@/pages/ResetPassword";
+import AcceptInvite from "@/pages/AcceptInvite";
 
 /**
  * Routes are one per backed capability, and nothing else.
@@ -21,6 +24,7 @@ import Login from "@/pages/Login";
  */
 const Dashboard = lazy(() => import("@/pages/Dashboard"));
 const Assets = lazy(() => import("@/pages/Assets"));
+const PhiInventory = lazy(() => import("@/pages/PhiInventory"));
 const PhiFlow = lazy(() => import("@/pages/PhiFlow"));
 const Access = lazy(() => import("@/pages/Access"));
 const Threats = lazy(() => import("@/pages/Threats"));
@@ -31,6 +35,7 @@ const Remediation = lazy(() => import("@/pages/Remediation"));
 const Controls = lazy(() => import("@/pages/Controls"));
 const Policies = lazy(() => import("@/pages/Policies"));
 const AuditTrail = lazy(() => import("@/pages/Audit"));
+const Reports = lazy(() => import("@/pages/Reports"));
 const Users = lazy(() => import("@/pages/Users"));
 const Settings = lazy(() => import("@/pages/Settings"));
 const NotFound = lazy(() => import("@/pages/NotFound"));
@@ -50,6 +55,9 @@ const App = () => (
       <BrowserRouter>
         <Routes>
           <Route path="/login" element={<Login />} />
+          <Route path="/forgot-password" element={<ForgotPassword />} />
+          <Route path="/reset-password" element={<ResetPassword />} />
+          <Route path="/accept-invite" element={<AcceptInvite />} />
           <Route
             path="*"
             element={
@@ -59,6 +67,7 @@ const App = () => (
                     <Routes>
                       <Route path="/" element={<Dashboard />} />
                       <Route path="/assets" element={<Assets />} />
+                      <Route path="/phi-inventory" element={<PhiInventory />} />
                       <Route path="/phi-flow" element={<PhiFlow />} />
                       <Route path="/access" element={<Access />} />
                       <Route path="/threats" element={<Threats />} />
@@ -67,6 +76,7 @@ const App = () => (
                       <Route path="/remediation" element={<Remediation />} />
                       <Route path="/controls" element={<Controls />} />
                       <Route path="/policies" element={<Policies />} />
+                      <Route path="/reports" element={<Reports />} />
                       <Route path="/users" element={<Users />} />
                       <Route path="/settings" element={<Settings />} />
                       {/* Audit is ADMIN-only server-side; gate it here too so

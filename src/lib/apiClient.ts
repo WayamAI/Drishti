@@ -110,6 +110,14 @@ async function attemptRefresh(): Promise<string | null> {
 /** Auth routes must never trigger a refresh — that is how you build a loop. */
 const isAuthPath = (path: string) => path.startsWith("/api/auth/");
 
+/**
+ * Refresh and logout are cookie-authenticated, so the API demands this
+ * header as a CSRF guard — a bare cross-site POST can make the browser send
+ * the cookie, but cannot set a custom header. The value is never checked,
+ * only its presence; a missing header gets 403.
+ */
+const CSRF_REQUIRED_PATHS = new Set(["/api/auth/refresh", "/api/auth/logout"]);
+
 /** Base URL without a trailing slash, so path joining stays predictable. */
 export function getApiBaseUrl(): string {
   const raw = import.meta.env.VITE_API_BASE_URL;
@@ -192,6 +200,7 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
   const finalHeaders = new Headers(headers);
   finalHeaders.set("Accept", "application/json");
   if (body !== undefined) finalHeaders.set("Content-Type", "application/json");
+  if (CSRF_REQUIRED_PATHS.has(path)) finalHeaders.set("X-Drishti-Csrf", "1");
 
   if (authTokenGetter) {
     const token = await authTokenGetter();
@@ -335,6 +344,10 @@ export async function apiUpload<T>(path: string, file: File, field = "file"): Pr
  * behaviour while still sending the Authorization header.
  */
 export async function apiDownload(path: string): Promise<{ blob: Blob; filename: string | null }> {
+  return downloadAttempt(path, false);
+}
+
+async function downloadAttempt(path: string, isRetry: boolean): Promise<{ blob: Blob; filename: string | null }> {
   const url = `${getApiBaseUrl()}${path.startsWith("/") ? path : `/${path}`}`;
   const headers = await authHeaders();
 
@@ -345,9 +358,21 @@ export async function apiDownload(path: string): Promise<{ blob: Blob; filename:
     throw asNetworkError(cause, url);
   }
 
+  if (res.status === 401 && !isRetry && !isAuthPath(path)) {
+    const token = await attemptRefresh();
+    if (token) return downloadAttempt(path, true);
+  }
+
   if (!res.ok) {
     const parsed = await parseBody(res);
-    throw new ApiError(`${res.status} ${res.statusText}`.trim(), res.status, url, parsed);
+    const detail =
+      parsed && typeof parsed === "object" && "error" in parsed
+        ? String((parsed as { error?: { message?: unknown } }).error?.message ?? res.statusText)
+        : res.statusText;
+    throw new ApiError(
+      `${res.status} ${detail}`.trim(), res.status, url, parsed,
+      parseRetryAfter(res.headers.get("Retry-After")),
+    );
   }
 
   const disposition = res.headers.get("content-disposition") ?? "";

@@ -364,7 +364,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (retryTimer.current !== null) window.clearTimeout(retryTimer.current);
   }, []);
 
-  const login = React.useCallback(async (email: string, password: string) => {
+  const login = React.useCallback(async (email: string, password: string, mfaCode?: string) => {
     const trimmedEmail = email.trim();
 
     if (!EMAIL_PATTERN.test(trimmedEmail)) {
@@ -377,7 +377,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const result = await api.post<SessionResponse>(
         "/api/auth/login",
-        { email: trimmedEmail, password },
+        { email: trimmedEmail, password, ...(mfaCode ? { mfaCode } : {}) },
         { withCredentials: true },   // lets the API set both httpOnly cookies
       );
       if (!result?.token) {
@@ -387,6 +387,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return { ok: true as const };
     } catch (err) {
       if (err instanceof ApiError) {
+        // There is no separate "verify MFA" call — a second /auth/login with
+        // mfaCode is how a TOTP/recovery code is submitted, so the login form
+        // has to recognise this 401 and switch to asking for one.
+        const body = err.body as { error?: { code?: string } } | null;
+        if (body?.error?.code === "MFA_REQUIRED") {
+          return {
+            ok: false as const,
+            mfaRequired: true,
+            error: mfaCode ? "Invalid code. Try again." : "Enter your two-factor code to continue.",
+          };
+        }
         if (err.status === 429) {
           return { ok: false as const, error: "Too many attempts. Wait a few minutes and try again." };
         }

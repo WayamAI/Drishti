@@ -336,7 +336,7 @@ describe("useTemplateDownload", () => {
     const { result } = renderHook(() => useTemplateDownload(), { wrapper: wrapper() });
     await act(async () => { await result.current.download("assets"); });
 
-    expect(calls[0].url).toBe("http://api.test/api/import/assets/template");
+    expect(calls[0].url).toBe("http://api.test/api/import/assets/template?format=csv");
     expect(calls[0].method).toBe("GET");
   });
 
@@ -364,6 +364,31 @@ describe("useTemplateDownload", () => {
     await act(async () => { await result.current.download("phi-types"); });
 
     expect(downloaded).toBe("drishti-phi-types-template.csv");
+    vi.restoreAllMocks();
+  });
+
+  it("requests and falls back to the XLSX template format", async () => {
+    let downloaded: string | null = null;
+    const realCreate = document.createElement.bind(document);
+    vi.spyOn(document, "createElement").mockImplementation((tag: string) => {
+      const el = realCreate(tag) as HTMLElement;
+      if (tag === "a") {
+        vi.spyOn(el as HTMLAnchorElement, "click").mockImplementation(() => {
+          downloaded = (el as HTMLAnchorElement).download;
+        });
+      }
+      return el;
+    });
+
+    handler = () => new Response("xlsx-bytes", {
+      status: 200,
+      headers: { "content-disposition": 'attachment; filename="drishti-assets-template.xlsx"' },
+    });
+    const { result } = renderHook(() => useTemplateDownload(), { wrapper: wrapper() });
+    await act(async () => { await result.current.download("assets", "xlsx"); });
+
+    expect(calls[0].url).toBe("http://api.test/api/import/assets/template?format=xlsx");
+    expect(downloaded).toBe("drishti-assets-template.xlsx");
     vi.restoreAllMocks();
   });
 

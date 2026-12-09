@@ -1,0 +1,3 @@
+name,type,phiVolume,encrypted,mfaEnabled,lastAssessedAt
+Mammography Archive,SCANNER,51000,true,false,2026-07-01
+,EHR,20000,true,true,2026-07-01

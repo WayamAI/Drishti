@@ -37,7 +37,11 @@ export type AuthContextValue = {
    * either way, or when the retries are exhausted.
    */
   isRecovering: boolean;
-  login: (email: string, password: string) => Promise<{ ok: true } | { ok: false; error: string }>;
+  login: (
+    email: string,
+    password: string,
+    mfaCode?: string,
+  ) => Promise<{ ok: true } | { ok: false; error: string; mfaRequired?: boolean }>;
   logout: () => void;
 };
 

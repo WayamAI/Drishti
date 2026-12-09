@@ -27,6 +27,29 @@ export type ApiDataFlow = {
   status?: "ok" | "warn" | "violation";
 };
 
+/**
+ * GET /api/phi-inventory — aggregated by PHI category: never a single
+ * patient's record, only which category, how much, where it's held and how
+ * it moves.
+ */
+export type ApiPhiCategory = {
+  id: number;
+  name: string;
+  sensitivity: Sensitivity;
+  systems: { assetId: number; assetName: string; assetType: AssetType }[];
+  recordsHeld: number;
+  flowCount: number;
+  recordsPerDayInTransit: number;
+  unencryptedFlows: number;
+};
+
+/** GET/POST/PATCH /api/phi-types — the category list, before aggregation. */
+export type ApiPhiType = {
+  id: number;
+  name: string;
+  sensitivity: Sensitivity;
+};
+
 /** GET /api/risks — one row per scored asset. */
 export type RiskBand = "LOW" | "MODERATE" | "HIGH" | "CRITICAL" | "EXTREME";
 
@@ -45,6 +68,74 @@ export type ApiRisk = {
   band: RiskBand;
   computedAt: string;
 };
+
+/**
+ * One row of GET /api/assets/:id/risk-history or /api/vendors/:id/risk-history
+ * — a past recomputation, with the reason the engine attributed the move to.
+ */
+export type ApiRiskHistoryEntry = {
+  id: number;
+  subjectType: "ASSET" | "VENDOR";
+  subjectId: number;
+  subjectName: string;
+  previousScore: number | null;
+  previousBand: RiskBand | null;
+  score: number;
+  band: RiskBand;
+  delta: number | null;
+  likelihood: number;
+  impact: number;
+  exposure: number;
+  controlGap: number;
+  reason: RiskChangeReason;
+  /** Null for an automatic recompute; set when an assessor's own edit triggered it. */
+  changedBy: { id: number; email: string } | null;
+  changedAt: string;
+};
+
+/**
+ * Response of POST /api/assets/:id/assessment and /api/vendors/:id/assessment
+ * — an assessor's judgement call, re-scored server-side.
+ */
+export type ApiRiskSnapshot = {
+  id: number;
+  subjectType: "ASSET" | "VENDOR";
+  subjectId: number;
+  subjectName: string;
+  assetId: number | null;
+  assetName: string | null;
+  vendorId: number | null;
+  vendorName: string | null;
+  likelihood: number;
+  impact: number;
+  exposure: number;
+  controlGap: number;
+  /** True once exposure/controlGap were supplied explicitly, pinning them against auto-derivation. */
+  exposureOverridden: boolean;
+  controlGapOverridden: boolean;
+  score: number;
+  band: RiskBand;
+  computedAt: string;
+  previous: { score: number; band: RiskBand } | null;
+  changed: boolean;
+  derivation: string | null;
+};
+
+/** Likelihood/impact are always required judgement; exposure/controlGap pin the derivation when supplied. */
+export type AssessmentInput = {
+  likelihood: number;
+  impact: number;
+  exposure?: number;
+  controlGap?: number;
+};
+
+/** Mirrors the Prisma `RiskChangeReason` enum — why a score moved. */
+export const RISK_CHANGE_REASONS = [
+  "INITIAL_ASSESSMENT", "MANUAL_ASSESSMENT", "RECOMPUTE", "IMPORTED",
+  "ASSET_CHANGED", "PHI_CHANGED", "ACCESS_CHANGED", "VENDOR_ACCESS_CHANGED",
+  "CONTROL_CHANGED", "THREAT_CHANGED",
+] as const;
+export type RiskChangeReason = (typeof RISK_CHANGE_REASONS)[number];
 
 /** The asset categories the API accepts, mirroring the Prisma AssetType enum. */
 export const ASSET_TYPES = [
@@ -473,6 +564,7 @@ export type ApiPolicy = {
   owner: string | null;
   /** Customer-supplied pointer; its contents are never inspected. */
   evidenceRef: string | null;
+  documentUrl: string | null;
   reviewDueAt: string | null;
   reviewOverdue: boolean;
   archivedAt: string | null;
@@ -488,6 +580,7 @@ export type ApiPolicyDetail = {
   status: PolicyStatus;
   owner: string | null;
   evidenceRef: string | null;
+  documentUrl: string | null;
   reviewDueAt: string | null;
   reviewOverdue: boolean;
   createdAt: string;
@@ -581,6 +674,25 @@ export type ApiAuditEntry = {
   createdAt: string;
 };
 
+/** GET /api/audit/verify — integrity of the append-only audit chain. */
+export type ApiAuditIntegrity = {
+  intact: boolean;
+  checked: number;
+  firstBrokenId: number | null;
+};
+
+export type ApiNotification = {
+  id: number;
+  type: "THREAT_NEW_HIGH_SEVERITY" | "REMEDIATION_OVERDUE" | "VENDOR_BAA_INVALID"
+    | "VENDOR_ASSESSMENT_OVERDUE" | "POLICY_REVIEW_OVERDUE" | "ACCESS_GRANT_FLAGGED";
+  title: string;
+  body: string;
+  entityType: string;
+  entityId: number;
+  read: boolean;
+  createdAt: string;
+};
+
 export type ApiIdentity = {
   id: number;
   displayName: string;
@@ -602,6 +714,66 @@ export type ApiOrganization = {
   createdAt: string;
   counts: Record<string, number>;
   yourRole: string;
+};
+
+export type ApiAdminMember = {
+  userId: number;
+  email: string;
+  role: "ADMIN" | "ANALYST" | "VIEWER";
+  active: boolean;
+  mfaEnabled: boolean;
+  memberSince: string;
+};
+
+export type ApiMemberInvite = {
+  id: number;
+  email: string;
+  role: "ADMIN" | "ANALYST" | "VIEWER";
+  expiresAt: string;
+};
+
+export type ApiKeyRecord = {
+  id: number;
+  name: string;
+  scope: string;
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+  createdAt: string;
+};
+
+export type ApiKeyCreated = {
+  id: number;
+  name: string;
+  secret: string;
+  createdAt: string;
+};
+
+export type ApiCurrentAccount = {
+  id: number;
+  email: string;
+  role: "ADMIN" | "ANALYST" | "VIEWER";
+  organizationId: number;
+  mfaEnabled?: boolean;
+};
+
+export type ApiAuthSession = {
+  id: number;
+  current?: boolean;
+  createdAt: string;
+  expiresAt: string;
+};
+
+export type ApiMfaEnrollment = {
+  secret: string;
+  qrCodeDataUrl: string;
+};
+
+/** GET /api/organization/settings. */
+export type ApiOrganizationSettings = {
+  accessStaleAfterDays: number;
+  assessmentCadenceDays: number;
+  mfaRequired: boolean;
+  policyLibraryUrl: string | null;
 };
 
 /** GET /api/search — server-side, across every entity. */

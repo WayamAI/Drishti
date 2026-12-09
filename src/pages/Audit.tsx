@@ -1,15 +1,19 @@
-import { useMemo, useState } from "react";
-import { Card, Badge, Btn, SlideOver } from "@/components/ui-bits";
+import { useState } from "react";
+import { Card, Badge, Btn, Input, SlideOver } from "@/components/ui-bits";
 import { AppIcon } from "@/components/AppIcon";
 import { DataTable, type Column } from "@/components/DataTable";
 import { listAsQuery } from "@/lib/listQuery";
-import { PageHeader, Field, FieldGroup, FilterBar, EntityAvatar } from "@/components/ui-patterns";
-import { useAudit } from "@/hooks/useGovernance";
+import { PageHeader, Field, FieldGroup, EntityAvatar } from "@/components/ui-patterns";
+import { useAudit, useAuditIntegrity, type AuditListParams } from "@/hooks/useGovernance";
 import { useListControls } from "@/hooks/useListControls";
 import type { ApiAuditEntry } from "@/lib/apiTypes";
 import { LOCALE, DATETIME_OPTIONS } from "@/lib/format";
+import { api, toQuery } from "@/lib/apiClient";
+import { notifyApiError } from "@/lib/apiErrors";
+import { notify } from "@/lib/notify";
+import { downloadBlob } from "@/lib/download";
 import {
-  AUDIT_ACTION_GROUPS as ACTION_GROUPS, auditIconFor as iconFor, auditResultTone as resultTone,
+  auditIconFor as iconFor, auditResultTone as resultTone,
   humaniseAction as humanise, describeAuditSubject,
 } from "@/lib/audit";
 
@@ -28,23 +32,41 @@ import {
 const fmtWhen = (iso: string) => new Date(iso).toLocaleString(LOCALE, DATETIME_OPTIONS);
 
 export default function AuditPage() {
-  const [group, setGroup] = useState("all");
-  const controls = useListControls<Record<string, never>>({});
+  const controls = useListControls<Pick<AuditListParams, "action" | "entityType" | "entityId" | "actorUserId" | "from" | "to">>({
+    action: undefined,
+    entityType: undefined,
+    entityId: undefined,
+    actorUserId: undefined,
+    from: undefined,
+    to: undefined,
+  });
   const entries = useAudit(controls.params);
+  const integrity = useAuditIntegrity();
   const [selected, setSelected] = useState<ApiAuditEntry | null>(null);
+  const [exporting, setExporting] = useState(false);
 
-  const rows = useMemo(() => entries.data ?? [], [entries.data]);
+  const exportCsv = async () => {
+    setExporting(true);
+    try {
+      const query: Record<string, unknown> = { ...controls.filters, format: "csv" };
+      const { blob, filename } = await api.download(`/api/audit${toQuery(query)}`);
+      downloadBlob(blob, filename ?? `drishti-audit-${new Date().toISOString().slice(0, 10)}.csv`);
+      notify.success("Audit CSV downloaded");
+    } catch (error) {
+      notifyApiError(error);
+    } finally {
+      setExporting(false);
+    }
+  };
 
-  /*
-   * Grouping is applied client-side over the page, and the UI says so.
-   * The API filters by exact `action`, not by family, so a family filter
-   * would need one request per member — this narrows what is on screen and
-   * does not pretend to have searched the whole trail.
-   */
-  const shown = useMemo(() => {
-    const g = ACTION_GROUPS.find(x => x.value === group);
-    return g && g.value !== "all" ? rows.filter(r => g.match(r.action)) : rows;
-  }, [rows, group]);
+  const clearFilters = () => {
+    controls.setFilter("action", undefined);
+    controls.setFilter("entityType", undefined);
+    controls.setFilter("entityId", undefined);
+    controls.setFilter("actorUserId", undefined);
+    controls.setFilter("from", undefined);
+    controls.setFilter("to", undefined);
+  };
 
   const columns: Column<ApiAuditEntry>[] = [
     {
@@ -101,24 +123,46 @@ export default function AuditPage() {
         title="Audit Trail"
         description="Every recorded action across the organisation, newest first. Read-only by design."
         actions={
-          <Btn variant="outline" onClick={() => void entries.refresh()} disabled={entries.isFetching}>
-            <AppIcon name="refresh" size="sm" spin={entries.isFetching} />
-            Refresh
-          </Btn>
+          <>
+            <Btn variant="outline" onClick={() => void entries.refresh()} disabled={entries.isFetching}>
+              <AppIcon name="refresh" size="sm" spin={entries.isFetching} />
+              Refresh
+            </Btn>
+            <Btn variant="outline" onClick={() => void exportCsv()} disabled={exporting}>
+              <AppIcon name="download" size="sm" />
+              {exporting ? "Exporting…" : "Export CSV"}
+            </Btn>
+          </>
         }
         meta={
-          entries.meta
-            ? <span className="text-caption text-tertiary">
+          <div className="flex flex-wrap items-center gap-2">
+            {entries.meta && (
+              <span className="text-caption text-tertiary">
                 {entries.meta.total.toLocaleString(LOCALE)} recorded events
               </span>
-            : undefined
+            )}
+            {integrity.isLoading && <Badge tone="muted">Checking integrity…</Badge>}
+            {integrity.data?.intact && (
+              <Badge tone="success">Integrity intact · {integrity.data.checked} checked</Badge>
+            )}
+            {integrity.data && !integrity.data.intact && (
+              <Badge tone="danger">
+                Integrity failure{integrity.data.firstBrokenId ? ` at event ${integrity.data.firstBrokenId}` : ""}
+              </Badge>
+            )}
+            {integrity.isError && (
+              <Btn variant="outline" onClick={() => void integrity.refresh()} disabled={integrity.isFetching}>
+                Integrity unavailable · Retry
+              </Btn>
+            )}
+          </div>
         }
       />
 
       <Card className="p-4">
         <DataTable
           label="Audit trail"
-          query={listAsQuery({ ...entries, data: entries.data ? shown : undefined })}
+          query={listAsQuery(entries)}
           server={{
             meta: entries.meta,
             page: controls.page,
@@ -137,20 +181,37 @@ export default function AuditPage() {
           emptyMessage="Nothing has been recorded against this organisation yet."
           noMatchTitle="Nothing on this page"
           toolbar={
-            <FilterBar
-              label="Filter by activity"
-              value={group}
-              onChange={setGroup}
-              options={ACTION_GROUPS.map(g => ({ value: g.value, label: g.label }))}
-            />
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
+              <label className="block">
+                <span className="mb-1 block text-caption text-tertiary">Action</span>
+                <Input aria-label="Filter by action" value={controls.filters.action ?? ""} onChange={e => controls.setFilter("action", e.target.value || undefined)} placeholder="POLICY_UPDATED" className="w-full" />
+              </label>
+              <label className="block">
+                <span className="mb-1 block text-caption text-tertiary">Entity type</span>
+                <Input aria-label="Filter by entity type" value={controls.filters.entityType ?? ""} onChange={e => controls.setFilter("entityType", e.target.value || undefined)} placeholder="POLICY" className="w-full" />
+              </label>
+              <label className="block">
+                <span className="mb-1 block text-caption text-tertiary">Entity ID</span>
+                <Input aria-label="Filter by entity ID" type="number" min="1" value={controls.filters.entityId ?? ""} onChange={e => controls.setFilter("entityId", e.target.value ? Number(e.target.value) : undefined)} className="w-full" />
+              </label>
+              <label className="block">
+                <span className="mb-1 block text-caption text-tertiary">Actor user ID</span>
+                <Input aria-label="Filter by actor user ID" type="number" min="1" value={controls.filters.actorUserId ?? ""} onChange={e => controls.setFilter("actorUserId", e.target.value ? Number(e.target.value) : undefined)} className="w-full" />
+              </label>
+              <label className="block">
+                <span className="mb-1 block text-caption text-tertiary">From</span>
+                <Input aria-label="Filter from date" type="date" value={controls.filters.from ?? ""} onChange={e => controls.setFilter("from", e.target.value || undefined)} className="w-full" />
+              </label>
+              <div className="flex items-end gap-2">
+                <label className="block min-w-0 flex-1">
+                  <span className="mb-1 block text-caption text-tertiary">To</span>
+                  <Input aria-label="Filter to date" type="date" value={controls.filters.to ?? ""} onChange={e => controls.setFilter("to", e.target.value || undefined)} className="w-full" />
+                </label>
+                <Btn variant="outline" onClick={clearFilters}>Clear</Btn>
+              </div>
+            </div>
           }
         />
-        {group !== "all" && (
-          <p className="mt-2 text-caption text-tertiary">
-            Narrowing this page only — the API filters by exact action, so use
-            paging to move through the whole trail.
-          </p>
-        )}
       </Card>
 
       <SlideOver

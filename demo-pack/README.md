@@ -269,3 +269,56 @@ This is the showing."*
 - **Imported vendors are not linked to systems** — the import contract has no
   column for it — so their *Systems reachable* reads 0 until linked in the app.
 - **Nothing here is real**, and the dates move: regenerate on the day.
+
+---
+
+## Importer coverage audit (verified against the real backend)
+
+The backend's importer (`MedGuard_Shield_Backend/src/services/importSpec.ts`)
+defines 7 importable entities: `assets`, `phi-types`, `data-flows`, `vendors`,
+`access-grants`, `threats`, `risks`. Every file below was run through the real
+`POST /api/import/:entity` endpoint against a freshly-seeded demo org; the
+results shown are the actual API responses, not predictions.
+
+### Good files (one per entity) — all imported successfully
+
+| Entity | File | Real result |
+|---|---|---|
+| assets | `1-oncology-go-live/01_assets__it_handover.csv` | `imported: 4`, 0 errors |
+| phi-types | `1-oncology-go-live/02_phi-types__data_classification.csv` | `imported: 2`, 0 errors |
+| data-flows | `1-oncology-go-live/03_data-flows__interface_catalogue.csv` | `imported: 6`, 0 errors |
+| risks | `1-oncology-go-live/04_risks__go_live_risk_assessment.csv` | `imported: 4`, 0 errors |
+| vendors | `2-vendor-register-refresh/vendors__q3_procurement_register.csv` | `imported: 4`, 0 errors |
+| access-grants | `3-monthly-access-review/access-grants__iam_export_oncology.csv` | `imported: 5`, 0 errors |
+| threats | `4-siem-alert-batch/threats__siem_overnight_export.csv` | `imported: 5`, 0 errors |
+
+### Deliberately-broken files (one per entity) — all correctly refused whole, 0 rows written
+
+The pack originally only had one broken file (vendors). Added
+`6-additional-rejected-files/` with one for each remaining entity, each
+exercising a different failure mode (bad enum, missing required field,
+negative number, duplicate, unresolved reference):
+
+| Entity | File | Real error(s) returned |
+|---|---|---|
+| vendors | `5-rejected-file/vendors__register_with_mistakes.csv` | 5 errors: bad enum, bad date format, formula-injection name, missing name, duplicate name — `imported: 0` |
+| assets | `6-additional-rejected-files/assets__bad_rows.csv` | `type must be one of: EHR, DATABASE, API, CLOUD_STORAGE, ANALYTICS, OTHER. Got "SCANNER"`; `name is required` — `imported: 0` |
+| phi-types | `6-additional-rejected-files/phi-types__bad_rows.csv` | `sensitivity must be one of: LOW, MEDIUM, HIGH, CRITICAL. Got "EXTREME"`; `name is required` — `imported: 0` |
+| data-flows | `6-additional-rejected-files/data-flows__bad_rows.csv` | `recordsPerDay must be at least 0`; `No Asset found named "Nonexistent System". Create it first, then re-import.` — `imported: 0` |
+| access-grants | `6-additional-rejected-files/access-grants__bad_rows.csv` | `level must be one of: READ, WRITE, ADMIN. Got "SUPERADMIN"`; `No Identity found named "Nobody Nonexistent". Create it first, then re-import.` — `imported: 0` |
+| threats | `6-additional-rejected-files/threats__bad_rows.csv` | `severity must be one of: LOW, MEDIUM, HIGH, CRITICAL. Got "EXTREME"`; `title is required` — `imported: 0` |
+| risks | `6-additional-rejected-files/risks__bad_rows.csv` | `likelihood must be at most 5`; `controlGap is required` — `imported: 0` |
+
+Files were added to this existing `demo-pack/files/` location rather than a
+new `demo/sample-data/` directory, so there is one canonical place for demo
+CSVs and the existing README/story above still lines up with the folder
+numbering.
+
+**Known mismatch worth flagging:** this README's sign-in table above lists
+`admin@drishti.ai` / `analyst@drishti.ai` / `viewer@drishti.ai`, but the actual
+accounts created by `prisma/seed-demo.ts` (run 2026-10-10) are
+`admin@drishti-demo.invalid` / `analyst@drishti-demo.invalid` /
+`viewer@drishti-demo.invalid` (derived from `DEMO_ORG_SLUG`). Verified live:
+all three log in successfully against the real API with the real
+`DEMO_USER_PASSWORD` from `.env`. The emails in this README do not currently
+exist as real accounts — fix one side or the other before the walkthrough.

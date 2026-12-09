@@ -14,7 +14,7 @@ import { useListControls } from "@/hooks/useListControls";
 import { daysAgoLabel } from "@/lib/dates";
 import { useCreateVendor, useUpdateVendor, useRecomputeVendorRisk } from "@/hooks/useMutations";
 import { useCanWrite } from "@/hooks/use-auth";
-import { describeApiError, toApiError } from "@/lib/apiErrors";
+import { describeApiError, notifyApiError, toApiError } from "@/lib/apiErrors";
 import { notify } from "@/lib/notify";
 import type { ApiVendor, BaaStatus } from "@/lib/apiTypes";
 import { LOCALE, DATE_OPTIONS } from "@/lib/format";
@@ -213,6 +213,7 @@ export default function Vendors() {
       <Card className="p-4">
         <DataTable
           label="Vendor risk register"
+          csvExport={{ path: "/api/vendors", params: controls.params }}
           query={listAsQuery(vendors)}
           server={{
             meta: vendors.meta,
@@ -308,7 +309,7 @@ function VendorDrawer({ id, onClose, canWrite }: { id: number | null; onClose: (
         next.risk ? `Risk rescored: ${formatScore(next.risk.score)} (${next.risk.band})` : "Vendor rescored",
       );
     } catch (err) {
-      notify.error(describeApiError(toApiError(err)).message);
+      notifyApiError(err);
     }
   };
 

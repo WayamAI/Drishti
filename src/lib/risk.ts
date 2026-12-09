@@ -1,5 +1,5 @@
 import type { Tone } from "@/lib/tone";
-import type { RiskBand, BaaStatus, Sensitivity } from "@/lib/apiTypes";
+import type { RiskBand, BaaStatus, Sensitivity, RiskChangeReason } from "@/lib/apiTypes";
 
 /*
  * The risk vocabulary: how bands, BAA states and sensitivities are named,
@@ -67,4 +67,18 @@ export const SENSITIVITY_TONE: Record<Sensitivity, Tone> = {
 export const formatScore = (score: number): string => {
   const rounded = Math.round(score * 10) / 10;
   return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+};
+
+/** Plain-language cause for a risk-history row, from the server's enum code. */
+export const RISK_CHANGE_REASON_LABEL: Record<RiskChangeReason, string> = {
+  INITIAL_ASSESSMENT: "First assessment",
+  MANUAL_ASSESSMENT: "Manually reassessed",
+  RECOMPUTE: "Recomputed",
+  IMPORTED: "Set during import",
+  ASSET_CHANGED: "Asset details changed",
+  PHI_CHANGED: "PHI inventory changed",
+  ACCESS_CHANGED: "Access grants changed",
+  VENDOR_ACCESS_CHANGED: "Vendor access changed",
+  CONTROL_CHANGED: "Controls changed",
+  THREAT_CHANGED: "Threat status changed",
 };

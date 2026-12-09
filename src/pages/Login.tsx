@@ -1,12 +1,14 @@
 import { FormEvent, useState } from "react";
-import { Navigate, useLocation, useNavigate } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { AppIcon } from "@/components/AppIcon";
 import { useAuth } from "@/hooks/use-auth";
 import { hadSession } from "@/lib/sessionBreadcrumb";
+import { sanitizeRedirectPath } from "@/lib/safeRedirect";
 import { useTheme } from "@/hooks/use-theme";
 import drishtiLogoLight from "@/assets/brand/drishti-logo-light.svg";
 import drishtiLogoDark from "@/assets/brand/drishti-logo-dark.svg";
 import { LOGIN_BACKDROP } from "@/lib/icons3d";
+import { field } from "@/lib/authForm";
 
 export default function Login() {
   const { isAuthenticated, isInitializing, isRecovering, login } = useAuth();
@@ -16,6 +18,8 @@ export default function Login() {
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [mfaCode, setMfaCode] = useState("");
+  const [mfaRequired, setMfaRequired] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -41,7 +45,7 @@ export default function Login() {
   const sessionEnded = hadOne && !isRecovering;
 
   if (!isInitializing && isAuthenticated) {
-    const from = (location.state as { from?: string } | null)?.from ?? "/";
+    const from = sanitizeRedirectPath((location.state as { from?: string } | null)?.from);
     return <Navigate to={from} replace />;
   }
 
@@ -50,18 +54,15 @@ export default function Login() {
     if (submitting) return;
     setError(null);
     setSubmitting(true);
-    const result = await login(email, password);
+    const result = await login(email, password, mfaRequired ? mfaCode : undefined);
     setSubmitting(false);
     if (!result.ok) {
+      setMfaRequired("mfaRequired" in result && Boolean(result.mfaRequired));
       setError("error" in result ? result.error : "Sign in failed");
       return;
     }
     navigate("/", { replace: true });
   };
-
-  const field =
-    "h-11 w-full rounded-full border border-muted bg-container px-4 text-body-md text-primary placeholder:text-quaternary " +
-    "outline-none transition-colors hover:border-default focus-visible:border-default focus-visible:ring-2 focus-visible:ring-active";
 
   return (
     <div className="flex min-h-screen bg-page">
@@ -151,9 +152,14 @@ export default function Login() {
             </div>
 
             <div>
-              <label htmlFor="password" className="mb-1.5 block text-caption uppercase tracking-[0.08em] text-quaternary">
-                Password
-              </label>
+              <div className="mb-1.5 flex items-center justify-between">
+                <label htmlFor="password" className="block text-caption uppercase tracking-[0.08em] text-quaternary">
+                  Password
+                </label>
+                <Link to="/forgot-password" className="text-caption text-tertiary hover:text-primary hover:underline">
+                  Forgot password?
+                </Link>
+              </div>
               <div className="relative">
                 <input
                   id="password"
@@ -175,6 +181,31 @@ export default function Login() {
                 </button>
               </div>
             </div>
+
+            {/*
+              Shown only after the server has told us this account needs a
+              second factor — there is no separate "verify MFA" endpoint, so
+              this value just rides along on the next /auth/login call.
+            */}
+            {mfaRequired && (
+              <div>
+                <label htmlFor="mfaCode" className="mb-1.5 block text-caption uppercase tracking-[0.08em] text-quaternary">
+                  Two-factor code
+                </label>
+                <input
+                  id="mfaCode"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  autoFocus
+                  required
+                  value={mfaCode}
+                  onChange={e => setMfaCode(e.target.value)}
+                  placeholder="6-digit code or recovery code"
+                  className={field}
+                />
+              </div>
+            )}
 
             {error && (
               <div className="rounded-lg bg-feedback-error-background px-3 py-2 text-body-md text-feedback-error" role="alert">

@@ -114,9 +114,9 @@ export default function ImportData() {
     commit.reset();
 
     if (!picked) { setFile(null); return; }
-    if (!picked.name.toLowerCase().endsWith(".csv")) {
+    if (!/\.(csv|xlsx)$/i.test(picked.name)) {
       setFile(null);
-      setLocalError(`Only .csv files are accepted — "${picked.name}" is not one.`);
+      setLocalError(`Only .csv or .xlsx files are accepted — "${picked.name}" is not one.`);
       return;
     }
     if (picked.size > MAX_BYTES) {
@@ -184,11 +184,19 @@ export default function ImportData() {
 
               <Btn
                 variant="outline"
-                onClick={() => template.download(entity)}
+                onClick={() => template.download(entity, "csv")}
                 disabled={template.isDownloading}
               >
                 <AppIcon name="download" size="sm" />
-                {template.isDownloading ? "Preparing…" : "Download template"}
+                CSV template
+              </Btn>
+              <Btn
+                variant="outline"
+                onClick={() => template.download(entity, "xlsx")}
+                disabled={template.isDownloading}
+              >
+                <AppIcon name="download" size="sm" />
+                XLSX template
               </Btn>
 
               <div className="flex-1" />
@@ -256,8 +264,8 @@ export default function ImportData() {
           <input
             ref={fileInput}
             type="file"
-            accept=".csv"
-            aria-label="CSV file"
+            accept=".csv,.xlsx"
+            aria-label="CSV or Excel file"
             disabled={busy}
             onChange={e => void onPick(e.target.files?.[0] ?? null)}
             className="sr-only"
@@ -275,7 +283,7 @@ export default function ImportData() {
             </span>
           )}
           <span className="text-caption font-normal text-tertiary">
-            {labelOf(entity)} · .csv up to 2MB · checked before anything is written
+            {labelOf(entity)} · .csv or .xlsx up to 2MB · checked before anything is written
           </span>
         </label>
         {file && (

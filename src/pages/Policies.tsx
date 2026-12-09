@@ -7,16 +7,17 @@ import { listAsQuery } from "@/lib/listQuery";
 import { PageHeader, FilterBar, EntityAvatar, Field, FieldGroup } from "@/components/ui-patterns";
 import {
   usePolicies, usePolicy, useCreatePolicy, useUpdatePolicy,
-  type PolicyWriteInput,
+  useOrganizationSettings, type PolicyWriteInput,
 } from "@/hooks/useGovernance";
 import { useListControls } from "@/hooks/useListControls";
 import { useIsAdmin } from "@/hooks/use-auth";
-import { describeApiError, toApiError } from "@/lib/apiErrors";
+import { describeApiError, notifyApiError, toApiError } from "@/lib/apiErrors";
 import { notify } from "@/lib/notify";
 import type { ApiPolicy, PolicyStatus } from "@/lib/apiTypes";
 import type { Tone } from "@/lib/tone";
 import { LOCALE, DATE_OPTIONS } from "@/lib/format";
 import { CONTROL_STATUS_TONE, CONTROL_STATUS_LABEL } from "@/lib/tone";
+import { GOOGLE_DOCS_URL_ERROR, isAllowedGoogleDocsUrl } from "@/lib/googleDocsUrl";
 
 /** Written policy, its owner, and when it is next due for review. */
 
@@ -42,8 +43,21 @@ const fmtDate = (iso: string | null) =>
 /** An ISO instant as the yyyy-mm-dd a date input wants. */
 const toDateInput = (iso: string | null) => (iso ? iso.slice(0, 10) : "");
 
+const policyReference = (value: string | null, linkLabel?: string) => {
+  if (!value) return "—";
+  if (!isAllowedGoogleDocsUrl(value)) {
+    return <span className="break-all font-mono text-body-sm">{value}</span>;
+  }
+  return (
+    <a href={value} target="_blank" rel="noopener noreferrer" className="break-all text-link underline underline-offset-2">
+      {linkLabel ?? value}
+    </a>
+  );
+};
+
 export default function Policies() {
   const isAdmin = useIsAdmin();
+  const organizationSettings = useOrganizationSettings();
   const controls = useListControls<{ status?: PolicyStatus }>({ status: undefined });
   const list = usePolicies(controls.params);
 
@@ -114,6 +128,16 @@ export default function Policies() {
               <AppIcon name="refresh" size="sm" spin={list.isFetching} />
               Refresh
             </Btn>
+            {isAllowedGoogleDocsUrl(organizationSettings.data?.policyLibraryUrl) && (
+              <a
+                href={organizationSettings.data.policyLibraryUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex h-8 items-center rounded-full border border-muted px-3.5 text-label-sm text-secondary hover:border-default hover:bg-raised-2"
+              >
+                Policy library
+              </a>
+            )}
             {/* Every field of a policy is configuration, so unlike controls
                 there is no analyst carve-out: writing is ADMIN-only. */}
             {isAdmin && (
@@ -126,9 +150,16 @@ export default function Policies() {
         }
       />
 
+      {organizationSettings.isError && (
+        <p role="status" className="rounded-lg border border-feedback-warning-stroke bg-feedback-warning-background px-3 py-2 text-body-sm text-feedback-warning">
+          Policy library unavailable: {describeApiError(organizationSettings.error).message}
+        </p>
+      )}
+
       <Card className="p-4">
         <DataTable
           label="Policies"
+          csvExport={{ path: "/api/policies", params: controls.params }}
           query={listAsQuery(list)}
           server={{
             meta: list.meta,
@@ -205,7 +236,7 @@ function PolicyDrawer({ id, onClose, isAdmin }: {
       await update.mutateAsync({ id: p.id, patch: { status } });
       notify.success(`Policy moved to ${STATUS_LABEL[status]}`);
     } catch (err) {
-      notify.error(describeApiError(toApiError(err)).message);
+      notifyApiError(err);
     }
   };
 
@@ -241,12 +272,9 @@ function PolicyDrawer({ id, onClose, isAdmin }: {
             <Field label="Owner" value={p.owner ?? "No owner recorded"} />
             <Field
               label="Evidence reference"
-              value={
-                p.evidenceRef
-                  ? <span className="break-all font-mono text-body-sm">{p.evidenceRef}</span>
-                  : "—"
-              }
+              value={policyReference(p.evidenceRef)}
             />
+            <Field label="Document" value={policyReference(p.documentUrl, "Open document")} />
             <Field
               label="Review due"
               value={p.reviewDueAt ? `${fmtDate(p.reviewDueAt)}${p.reviewOverdue ? " · overdue" : ""}` : "Not scheduled"}
@@ -299,7 +327,7 @@ function PolicyDrawer({ id, onClose, isAdmin }: {
 function CreatePolicyModal({ onClose }: { onClose: () => void }) {
   const create = useCreatePolicy();
   const [state, setState] = useState<PolicyWriteInput & { reviewDueAt: string }>({
-    name: "", description: "", status: "DRAFT", owner: "", evidenceRef: "", reviewDueAt: "",
+    name: "", description: "", status: "DRAFT", owner: "", evidenceRef: "", documentUrl: "", reviewDueAt: "",
   });
   const [error, setError] = useState<string | null>(null);
 
@@ -307,6 +335,11 @@ function CreatePolicyModal({ onClose }: { onClose: () => void }) {
     setError(null);
     if (!state.name.trim()) { setError("Name is required."); return; }
     if (!state.description.trim()) { setError("Description is required."); return; }
+    const documentUrl = state.documentUrl?.trim() ?? "";
+    if (documentUrl && !isAllowedGoogleDocsUrl(documentUrl)) {
+      setError(GOOGLE_DOCS_URL_ERROR);
+      return;
+    }
     try {
       await create.mutateAsync({
         name: state.name.trim(),
@@ -314,6 +347,7 @@ function CreatePolicyModal({ onClose }: { onClose: () => void }) {
         status: state.status,
         owner: state.owner?.trim() ? state.owner.trim() : null,
         evidenceRef: state.evidenceRef?.trim() ? state.evidenceRef.trim() : null,
+        documentUrl: documentUrl || null,
         reviewDueAt: state.reviewDueAt ? new Date(state.reviewDueAt).toISOString() : null,
       });
       notify.success(`Policy “${state.name.trim()}” recorded`);
@@ -388,10 +422,20 @@ function CreatePolicyModal({ onClose }: { onClose: () => void }) {
               disabled={create.isPending}
             />
           </label>
+          <label className="block">
+            <span className="mb-1 block text-body-sm text-secondary">Document URL</span>
+            <Input
+              className="w-full"
+              type="url"
+              value={state.documentUrl ?? ""}
+              onChange={e => setState({ ...state, documentUrl: e.target.value })}
+              placeholder="https://docs.google.com/document/d/..."
+              disabled={create.isPending}
+            />
+          </label>
         </div>
         <p className="text-caption text-tertiary">
-          The evidence reference is stored exactly as you type it. Drishti never
-          fetches or inspects what it points at.
+          Evidence references are stored as text. Document URLs must use Google Docs or Drive.
         </p>
       </div>
 
